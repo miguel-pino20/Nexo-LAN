@@ -1,0 +1,12 @@
+{
+  "prueba": "Sala de prueba",
+  "swat4_competitivo": {
+    "nombre": "SWAT 4",
+    "puerto": 10480,
+    "max_jugadores": 16
+  },
+  "nfsmw2005": {
+    "nombre": "Need for Speed Most Wanted (2005)",
+    "max_jugadores": 4
+  }
+}

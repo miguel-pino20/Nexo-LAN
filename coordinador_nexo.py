@@ -1,0 +1,124 @@
+"""Coordinador UDP independiente de Nexo-LAN. Ejecutar junto a juegos.json."""
+import asyncio
+import hashlib
+import json
+from pathlib import Path
+import re
+import time
+
+PUERTO = 47603
+PUESTOS = "ABCDEFGHIJKLMNOP"
+
+
+class Coordinador(asyncio.DatagramProtocol):
+    def __init__(self, catalogo):
+        self.cupos = {j: v.get("max_jugadores", 16) if isinstance(v, dict) else 16
+                      for j, v in catalogo.items()}
+        self.salas = {}
+        self.capacidades = {}
+        self.publicas = {}
+
+    def connection_made(self, transporte):
+        self.transporte = transporte
+
+    def datagram_received(self, datos, origen):
+        if datos.startswith(b"PUBLICAR ") and len(datos) <= 1024:
+            try:
+                invitacion, nombre = json.loads(datos[9:])
+                version, juego, cupo, secreto = invitacion.split("/")
+                codigo = hashlib.sha256(invitacion.encode()).hexdigest()[:24]
+                clave = juego, codigo
+                miembro = self.salas.get(clave, {}).get(origen)
+                if (version == "n2" and miembro and miembro[0] == "A"
+                        and cupo == str(self.capacidades[clave]) and re.fullmatch("[0-9a-f]{24}", secreto)
+                        and isinstance(nombre, str) and nombre.isprintable() and 0 < len(nombre) <= 40):
+                    self.publicas[clave] = (invitacion, nombre)
+            except (TypeError, ValueError, AttributeError):
+                pass
+            return
+        if len(datos) > 160:
+            return
+        try:
+            marca, juego, codigo, accion, cupo = datos.decode("ascii").split()
+        except ValueError:
+            return
+        capacidad = self.cupos.get(juego)
+        if (marca != "N1" or capacidad not in range(1, 17) or cupo not in tuple(map(str, range(1, capacidad + 1)))
+                or accion not in ("H", "I", "X") or not re.fullmatch("[0-9a-f]{24}", codigo)):
+            return
+        capacidad = int(cupo)
+        ahora = time.monotonic()
+        for clave, miembros in list(self.salas.items()):
+            for ip, (_, visto) in list(miembros.items()):
+                if ahora - visto > 30:
+                    del miembros[ip]
+            if not any(p == "A" for p, _ in miembros.values()):
+                self.borrar(clave)
+        clave = juego, codigo
+        if clave not in self.salas:
+            if accion != "H" or len(self.salas) >= 128:
+                return
+            self.salas[clave] = {}
+            self.capacidades[clave] = capacidad
+        if self.capacidades[clave] != capacidad:
+            return
+        miembros = self.salas[clave]
+        if accion == "X":
+            anterior = miembros.pop(origen, None)
+            if anterior and anterior[0] == "A":
+                self.borrar(clave)
+            return
+        usados = {p for p, _ in miembros.values()}
+        if origen in miembros:
+            puesto = miembros[origen][0]
+        elif accion == "H":
+            if "A" in usados:
+                return
+            puesto = "A"
+        else:
+            puesto = next((p for p in PUESTOS[1:capacidad] if p not in usados), None)
+            if puesto is None:
+                self.transporte.sendto(f"F {codigo}".encode(), origen)
+                return
+        miembros[origen] = puesto, ahora
+        destinos = {p: f"{ip}:{puerto}" for (ip, puerto), (p, _) in miembros.items()}
+        respuesta = ["R", codigo, puesto, *(destinos.get(p, "-") for p in PUESTOS[:capacidad])]
+        self.transporte.sendto(" ".join(respuesta).encode(), origen)
+
+    def borrar(self, clave):
+        del self.salas[clave]
+        self.capacidades.pop(clave, None)
+        self.publicas.pop(clave, None)
+
+    async def listar(self, lector, escritor):
+        try:
+            juego = (await asyncio.wait_for(lector.readline(), 3)).decode("ascii").strip()
+            ahora = time.monotonic()
+            filas = []
+            for clave, (codigo, nombre) in self.publicas.items():
+                miembros = self.salas[clave]
+                activos = [p for p, visto in miembros.values() if ahora - visto <= 30]
+                if clave[0] == juego and "A" in activos:
+                    filas.append([codigo, nombre, len(activos), self.capacidades[clave]])
+            escritor.write(json.dumps(filas).encode() + b"\n")
+            await escritor.drain()
+        except (ValueError, OSError, asyncio.TimeoutError):
+            pass
+        finally:
+            escritor.close()
+
+
+async def main():
+    catalogo = json.loads(Path(__file__).with_name("juegos.json").read_text(encoding="utf8"))
+    coordinador = Coordinador(catalogo)
+    transporte, _ = await asyncio.get_running_loop().create_datagram_endpoint(
+        lambda: coordinador, local_addr=("0.0.0.0", PUERTO))
+    try:
+        async with await asyncio.start_server(coordinador.listar, "0.0.0.0", PUERTO, limit=128) as servidor:
+            await servidor.serve_forever()
+    finally:
+        transporte.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
