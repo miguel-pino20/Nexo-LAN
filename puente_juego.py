@@ -15,6 +15,7 @@ import sys
 import tempfile
 
 from adaptador_lan import abrir_tap_linux, ejecutar_ip
+from encuentro import MARCA_RELEVO
 
 
 MARCA = b"NEXO-LAN3"
@@ -127,9 +128,14 @@ class PuenteJuego:
         ahora = self.bucle.time()
         for puesto in destinos:
             rutas = self.encuentro.rutas.get(puesto, ())
+            if not rutas:
+                continue
             ruta = max(rutas, key=lambda p: self.encuentro.vistos.get(p, 0), default=None)
             if ruta is not None and ahora - self.encuentro.vistos.get(ruta, 0) < 5:
                 self.encuentro.udp.sendto(paquete, ruta)
+            elif self.encuentro.invitacion.startswith("n2/"):
+                cabecera = MARCA_RELEVO + self.encuentro.codigo.encode() + puesto.encode()
+                self.encuentro.udp.sendto(cabecera + paquete, self.encuentro.servidor)
 
     def recibir(self, paquete, origen):
         inicio = len(MARCA) + 16
@@ -137,7 +143,8 @@ class PuenteJuego:
             return
         cuerpo = paquete[inicio:]
         puesto = chr(cuerpo[0])
-        if origen not in self.encuentro.rutas.get(puesto, ()):
+        rutas = self.encuentro.rutas.get(puesto, ())
+        if not rutas or (origen != self.encuentro.servidor and origen not in rutas):
             return
         etiqueta = paquete[len(MARCA):inicio]
         if not hmac.compare_digest(etiqueta, hmac.digest(self.clave, cuerpo, "sha256")[:16]):
@@ -160,6 +167,8 @@ class PuenteJuego:
         self.recibidas[puesto] = instancia, max(mayor, secuencia), vistos | (1 << max(diferencia, 0))
         with contextlib.suppress(BlockingIOError, BrokenPipeError):
             self.canal.send(trama)
+            if origen == self.encuentro.servidor:
+                self.encuentro.ultimo_relevo = self.bucle.time()
 
     async def cerrar(self):
         self.encuentro.recibir_juego = None

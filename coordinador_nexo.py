@@ -8,6 +8,8 @@ import time
 
 PUERTO = 47603
 PUESTOS = "ABCDEFGHIJKLMNOP"
+MARCA_RELEVO = b"NEXO-R1 "
+MARCA_JUEGO = b"NEXO-LAN3"
 
 
 class Coordinador(asyncio.DatagramProtocol):
@@ -17,11 +19,16 @@ class Coordinador(asyncio.DatagramProtocol):
         self.salas = {}
         self.capacidades = {}
         self.publicas = {}
+        self.juegos_relevo = {j for j, v in catalogo.items() if isinstance(v, dict) and v.get("trafico_lan")}
+        self.relevos = {}
 
     def connection_made(self, transporte):
         self.transporte = transporte
 
     def datagram_received(self, datos, origen):
+        if datos.startswith(MARCA_RELEVO):
+            self.reenviar(datos, origen)
+            return
         if datos.startswith(b"PUBLICAR ") and len(datos) <= 1024:
             try:
                 invitacion, nombre = json.loads(datos[9:])
@@ -52,6 +59,7 @@ class Coordinador(asyncio.DatagramProtocol):
             for ip, (_, visto) in list(miembros.items()):
                 if ahora - visto > 30:
                     del miembros[ip]
+                    self.relevos.get(clave, {}).pop(ip, None)
             if not any(p == "A" for p, _ in miembros.values()):
                 self.borrar(clave)
         clave = juego, codigo
@@ -65,6 +73,7 @@ class Coordinador(asyncio.DatagramProtocol):
         miembros = self.salas[clave]
         if accion == "X":
             anterior = miembros.pop(origen, None)
+            self.relevos.get(clave, {}).pop(origen, None)
             if anterior and anterior[0] == "A":
                 self.borrar(clave)
             return
@@ -85,10 +94,43 @@ class Coordinador(asyncio.DatagramProtocol):
         respuesta = ["R", codigo, puesto, *(destinos.get(p, "-") for p in PUESTOS[:capacidad])]
         self.transporte.sendto(" ".join(respuesta).encode(), origen)
 
+    def reenviar(self, datos, origen):
+        inicio = len(MARCA_RELEVO)
+        cuerpo = inicio + 25
+        if not cuerpo + len(MARCA_JUEGO) + 17 <= len(datos) <= 1300:
+            return
+        paquete = datos[cuerpo:]
+        if not paquete.startswith(MARCA_JUEGO):
+            return
+        codigo = datos[inicio:inicio + 24].decode("ascii", errors="ignore")
+        destino = chr(datos[inicio + 24])
+        emisor = chr(paquete[len(MARCA_JUEGO) + 16])
+        if emisor == destino or destino not in PUESTOS:
+            return
+        ahora = time.monotonic()
+        for juego in self.juegos_relevo:
+            clave = juego, codigo
+            miembros = self.salas.get(clave, {})
+            miembro = miembros.get(origen)
+            if miembro is None or miembro[0] != emisor or ahora - miembro[1] > 30:
+                continue
+            receptor = next((ip for ip, (p, visto) in miembros.items()
+                             if p == destino and ahora - visto <= 30), None)
+            if receptor is None:
+                return
+            limites = self.relevos.setdefault(clave, {})
+            disponibles, ultimo = limites.get(origen, (250, ahora))
+            disponibles = min(250, disponibles + (ahora - ultimo) * 400)
+            if disponibles >= 1:
+                limites[origen] = disponibles - 1, ahora
+                self.transporte.sendto(MARCA_RELEVO + paquete, receptor)
+            return
+
     def borrar(self, clave):
         del self.salas[clave]
         self.capacidades.pop(clave, None)
         self.publicas.pop(clave, None)
+        self.relevos.pop(clave, None)
 
     async def listar(self, lector, escritor):
         try:

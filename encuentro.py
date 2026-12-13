@@ -11,6 +11,7 @@ import socket
 from conector import Descubrimiento
 
 COORDINADOR = ("207.180.228.141", 47601)
+MARCA_RELEVO = b"NEXO-R1 "
 
 
 def direccion(texto):
@@ -56,6 +57,7 @@ class Encuentro:
         self.puesto = None
         self.asignado = asyncio.Event()
         self.recibir_juego = None
+        self.ultimo_relevo = None
 
     async def abrir(self):
         bucle = asyncio.get_running_loop()
@@ -102,6 +104,10 @@ class Encuentro:
             elif self.recibir_juego is not None:
                 self.recibir_juego(datos, origen)
             return
+        if datos.startswith(MARCA_RELEVO):
+            if self.recibir_juego is not None:
+                self.recibir_juego(datos[len(MARCA_RELEVO):], origen)
+            return
         if datos == f"F {self.codigo}".encode():
             self.llena = True
             self.asignado.set()
@@ -124,8 +130,10 @@ class Encuentro:
         self.ultima = ahora
         self.vistos = {ip: t for ip, t in self.vistos.items() if ahora - t < 5}
         directos = sum(any(ip in self.vistos for ip in ruta) for ruta in rutas.values())
+        relevo = " · tráfico reenviado por Jellymangel" if (
+            self.ultimo_relevo is not None and ahora - self.ultimo_relevo < 8) else ""
         self.informar(f"Jellymangel · {1 + len(rutas)}/{self.cupo} participantes · "
-                      f"{directos} pares con UDP directo")
+                      f"{directos} pares con UDP directo{relevo}")
 
     def cerrar(self):
         if self.tarea:

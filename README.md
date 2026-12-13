@@ -16,7 +16,7 @@ Para comparar instalaciones, copia el SHA-256 de un equipo al campo **SHA-256 de
 
 En **Configuración del juego**, selecciona la carpeta que contiene `speed.exe`. Nexo-LAN calcula su SHA-256 y lo compara con las huellas registradas en `juegos.json`. El catálogo incluye la huella de una copia 1.3 confirmada por su propietario.
 
-En Linux, selecciona `speed.exe` dentro de su prefijo Wine y entra a la misma sala de **Nexo-LAN Online** en ambos equipos. El launcher abre cada copia de Most Wanted en una red aislada y reenvía los puertos UDP 9999 y 3658 y TCP 9900 por el enlace directo de la sala. Dentro del juego, usa **Create Server** en el equipo anfitrión y **Join** en el invitado. Se necesita Wine en el PATH. Puedes seleccionar otro binario Wine mediante `NEXO_NFS_WINE`.
+En Linux, selecciona `speed.exe` dentro de su prefijo Wine y entra a la misma sala de **Nexo-LAN Online** en ambos equipos. El launcher abre cada copia de Most Wanted en una red aislada y reenvía los puertos UDP 9999 y 3658 y TCP 9900 por el enlace directo de la sala. Si el enlace directo falla y el coordinador admite el reenvío, utiliza Jellymangel de respaldo. Dentro del juego, usa **Create Server** en el equipo anfitrión y **Join** en el invitado. Se necesita Wine en el PATH. Puedes seleccionar otro binario Wine mediante `NEXO_NFS_WINE`.
 
 ## Adaptador para juegos con descubrimiento LAN
 
