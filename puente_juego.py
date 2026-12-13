@@ -1,6 +1,7 @@
 """Puente de tramas de juego sobre el encuentro UDP de Nexo-LAN."""
 
 import asyncio
+from collections import deque
 import contextlib
 import hmac
 import os
@@ -89,6 +90,7 @@ class PuenteJuego:
         self.instancia = secrets.token_bytes(8)
         self.secuencia = 0
         self.recibidas = {}
+        self.instancias_cerradas = {p: deque(maxlen=32) for p in self.puestos if p != self.puesto}
 
     async def abrir(self, configuracion):
         prefijo, ejecutable, wine = configuracion
@@ -153,12 +155,16 @@ class PuenteJuego:
         if self.puesto not in destinos_trama(trama, puesto, self.puestos, self.perfil):
             return
 
-        # Una ventana por participante descarta duplicados y admite reordenación UDP.
+        # Un puesto puede volver a ocuparse después de cerrar y abrir el juego.
         instancia = cuerpo[1:9]
         secuencia = struct.unpack_from("!Q", cuerpo, 9)[0]
         anterior, mayor, vistos = self.recibidas.get(puesto, (instancia, 0, 0))
         if instancia != anterior:
-            return
+            cerradas = self.instancias_cerradas[puesto]
+            if instancia in cerradas:
+                return
+            cerradas.append(anterior)
+            mayor, vistos = 0, 0
         diferencia = mayor - secuencia
         if diferencia >= 128 or (diferencia >= 0 and vistos & (1 << diferencia)):
             return
