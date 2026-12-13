@@ -17,7 +17,7 @@ from perfil_discord import url_api_configurada
 
 from encuentro import COORDINADOR, Encuentro
 from conector import Buscador, Sala, conectar, nombre_valido
-from puente_juego import PuenteJuego, localizar_wine
+from puente_juego import PuenteJuego, localizar_juego, prefijo_lutris
 from version_juego import identificar_ejecutable
 
 
@@ -370,17 +370,29 @@ class Ventana:
         juego = self.catalogo[self.clave()]
         if juego.get("trafico_lan"):
             estado_puente = tk.StringVar(master=ventana)
+            comando_lutris = tk.StringVar(master=ventana)
 
             def comprobar_carpeta_online():
+                comando_lutris.set("")
+                boton_lutris.state(["disabled"])
                 try:
-                    localizar_wine(self.ruta.get(), juego["ejecutables"])
+                    ejecutable = localizar_juego(self.ruta.get(), juego["ejecutables"])
                 except (OSError, ValueError) as error:
                     estado_puente.set(str(error))
                 else:
-                    estado_puente.set("Nexo-LAN abrirá el juego al crear o unirte a una sala online.")
+                    comando_lutris.set(prefijo_lutris(ejecutable))
+                    estado_puente.set("Pega el prefijo en Opciones del sistema de Lutris y abre el juego allí.")
+                    boton_lutris.state(["!disabled"])
+
+            def copiar_prefijo():
+                self.raiz.clipboard_clear()
+                self.raiz.clipboard_append(comando_lutris.get())
+                estado_puente.set("Prefijo copiado. Pégalo en Prefijo del comando de Lutris.")
 
             ttk.Label(panel, textvariable=estado_puente, wraplength=460, style="Detalle.TLabel").pack(
                 anchor="w", pady=(6, 0))
+            boton_lutris = ttk.Button(panel, text="Copiar prefijo de Lutris", command=copiar_prefijo)
+            boton_lutris.pack(anchor="w", pady=(4, 0))
             self.observar_carpeta(ventana, self.ruta, comprobar_carpeta_online)
         ttk.Label(panel, text="Modo de juego").pack(anchor="w", pady=(12, 4))
         modos = ttk.Frame(panel)
@@ -841,7 +853,7 @@ class Ventana:
         clave = self.clave()
         juego = self.catalogo[clave]
         perfil = juego.get("trafico_lan")
-        configuracion = localizar_wine(self.ruta.get(), juego["ejecutables"]) if perfil else None
+        ejecutable = localizar_juego(self.ruta.get(), juego["ejecutables"]) if perfil else None
         if self.requiere_adaptador(online=True) and not await self.comprobar_adaptador():
             raise ValueError("Prepara el adaptador de Nexo-LAN antes de crear o unirte a una sala online.")
         encuentro = Encuentro(clave, anfitrion, self.codigo.get(),
@@ -850,14 +862,14 @@ class Ventana:
         if anfitrion and self.publicar.get():
             encuentro.nombre_publico = self.jugador()
         await encuentro.abrir()
-        if configuracion:
+        if ejecutable:
             puente = None
             try:
                 await asyncio.wait_for(encuentro.asignado.wait(), 12)
                 if encuentro.llena:
                     raise ValueError("La sala está llena.")
                 puente = PuenteJuego(encuentro, perfil, self.juego_cerrado)
-                await puente.abrir(configuracion)
+                await puente.abrir(ejecutable)
             except BaseException:
                 if puente:
                     await puente.cerrar()

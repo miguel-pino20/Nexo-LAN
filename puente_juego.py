@@ -3,12 +3,14 @@
 import asyncio
 from collections import deque
 import contextlib
+import hashlib
 import hmac
+import json
 import os
 from pathlib import Path
 import secrets
 import select
-import shutil
+import shlex
 import socket
 import struct
 import subprocess
@@ -57,7 +59,7 @@ def destinos_trama(trama, origen, puestos, perfil):
     return ""
 
 
-def localizar_wine(carpeta, ejecutables):
+def localizar_juego(carpeta, ejecutables):
     if not sys.platform.startswith("linux"):
         raise ValueError("El puente de juego está disponible en Linux. El transporte por TAP en Windows sigue pendiente.")
     if not carpeta:
@@ -67,13 +69,51 @@ def localizar_wine(carpeta, ejecutables):
     archivo = next((p for p in ruta.iterdir() if p.name.casefold() in nombres and p.is_file()), None)
     if archivo is None:
         raise ValueError("No se encontró el ejecutable del juego en la carpeta seleccionada.")
-    prefijo = next((p for p in ruta.parents if (p / "system.reg").is_file() and (p / "drive_c").is_dir()), None)
-    if prefijo is None or not archivo.resolve().is_relative_to(prefijo):
-        raise ValueError("Selecciona la carpeta del juego dentro de su prefijo de Wine.")
-    wine = shutil.which(os.environ.get("NEXO_NFS_WINE", "wine"))
-    if not wine:
-        raise ValueError("Se necesita Wine para abrir el juego dentro del adaptador.")
-    return prefijo, archivo.relative_to(prefijo), wine
+    return archivo.resolve()
+
+
+def estado_nexo():
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "nexo-lan"
+
+
+def archivo_sala(ejecutable):
+    clave = hashlib.sha256(os.fsencode(ejecutable)).hexdigest()[:24]
+    return estado_nexo() / f"red-juego-{clave}.json"
+
+
+def prefijo_lutris(ejecutable):
+    return shlex.join((sys.executable, "-B", str(Path(__file__).resolve()), "--lutris", str(ejecutable)))
+
+
+def datos_red(pid):
+    base = Path("/proc") / str(pid) / "ns"
+    return {nombre: os.readlink(base / nombre) for nombre in ("user", "net")}
+
+
+def lanzar_con_lutris(ejecutable, comando):
+    if not comando:
+        raise ValueError("Falta el comando que entrega Lutris.")
+    ejecutable = Path(ejecutable).resolve()
+    try:
+        datos = json.loads(archivo_sala(ejecutable).read_text())
+        pid = int(datos["pid"])
+        activa = pid > 0 and datos_red(pid) == datos["red"]
+    except (OSError, ValueError, KeyError, TypeError):
+        activa = False
+    if not activa:
+        os.execvp(comando[0], comando)
+
+    registro = estado_nexo() / f"wine-{ejecutable.stem}-{datos['puesto']}.log"
+    print(f"Nexo-LAN: usando el ejecutable de Lutris dentro de la red de la sala. Registro: {registro}", flush=True)
+    with registro.open("wb", buffering=0) as salida:
+        entorno = os.environ.copy()
+        entorno["WINEDEBUG"] = entorno.get("NEXO_WINEDEBUG") or entorno.get("WINEDEBUG") or "-all,err+all"
+        entorno["UMU_RUNTIME_UPDATE"] = "0"
+        resultado = subprocess.run(
+            ("nsenter", "--preserve-credentials", "-t", str(pid), "-U", "-n", "--", *comando),
+            env=entorno, stdout=salida, stderr=subprocess.STDOUT, check=False)
+        salida.write(f"\nNexo-LAN: Lutris terminó con código {resultado.returncode}.\n".encode())
+    return resultado.returncode
 
 
 class PuenteJuego:
@@ -87,27 +127,49 @@ class PuenteJuego:
         self.bucle = asyncio.get_running_loop()
         self.canal = None
         self.proceso = None
+        self.registro_sala = None
+        self.bloqueo_sala = None
         self.instancia = secrets.token_bytes(8)
         self.secuencia = 0
         self.recibidas = {}
         self.instancias_cerradas = {p: deque(maxlen=32) for p in self.puestos if p != self.puesto}
 
-    async def abrir(self, configuracion):
-        prefijo, ejecutable, wine = configuracion
+    async def abrir(self, ejecutable):
+        import fcntl
+
+        registro = archivo_sala(ejecutable)
+        registro.parent.mkdir(parents=True, exist_ok=True)
+        self.bloqueo_sala = registro.with_suffix(".lock").open("a")
+        try:
+            fcntl.flock(self.bloqueo_sala, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            self.bloqueo_sala.close()
+            self.bloqueo_sala = None
+            raise OSError("Ya hay una sala de Nexo-LAN abierta para este ejecutable.") from error
         padre, hijo = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.canal = padre
         padre.setblocking(False)
         try:
             self.proceso = await asyncio.create_subprocess_exec(
-                "unshare", "--user", "--map-root-user", "--net",
+                "unshare", "--map-current-user", "--keep-caps", "--net",
                 sys.executable, "-B", str(Path(__file__).resolve()),
-                str(hijo.fileno()), self.puesto, self.puestos, str(prefijo), str(ejecutable), wine,
+                str(hijo.fileno()), self.puesto, self.puestos,
                 pass_fds=(hijo.fileno(),), stdout=asyncio.subprocess.DEVNULL)
         finally:
             hijo.close()
         respuesta = await asyncio.wait_for(self.bucle.sock_recv(padre, 2048), 60)
         if respuesta != b"LISTO":
             raise OSError(respuesta.decode("utf-8", errors="replace") or "No se pudo abrir la red del juego.")
+        pid = self.proceso.pid
+        datos = {"pid": pid, "red": datos_red(pid), "puesto": self.puesto}
+        with tempfile.NamedTemporaryFile(mode="w", dir=registro.parent, delete=False) as archivo:
+            temporal = Path(archivo.name)
+            json.dump(datos, archivo)
+        try:
+            temporal.replace(registro)
+        finally:
+            temporal.unlink(missing_ok=True)
+        self.registro_sala = registro
         self.encuentro.recibir_juego = self.recibir
         self.bucle.add_reader(padre, self.enviar)
 
@@ -178,6 +240,9 @@ class PuenteJuego:
 
     async def cerrar(self):
         self.encuentro.recibir_juego = None
+        if self.registro_sala is not None:
+            self.registro_sala.unlink(missing_ok=True)
+            self.registro_sala = None
         if self.canal is not None:
             self.bucle.remove_reader(self.canal)
             self.canal.close()
@@ -189,56 +254,46 @@ class PuenteJuego:
                 with contextlib.suppress(ProcessLookupError):
                     self.proceso.kill()
                 await self.proceso.wait()
+        if self.bloqueo_sala is not None:
+            self.bloqueo_sala.close()
+            self.bloqueo_sala = None
 
 
-def ejecutar_juego(canal, puesto, puestos, origen, ejecutable, wine):
-    raiz = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "nexo-lan"
-    raiz.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="partida-", dir=raiz) as carpeta:
-        subprocess.run(("cp", "-a", "--reflink=auto", origen + "/.", carpeta),
-                       check=True, capture_output=True, text=True)
-        ejecutar_ip("link", "set", "lo", "up")
-        direccion = socket.inet_ntoa(ip(puesto)) + "/24"
-        with abrir_tap_linux(INTERFAZ, direccion, mac(puesto), MTU) as tap:
-            for rival in puestos.replace(puesto, ""):
-                ejecutar_ip("neigh", "replace", socket.inet_ntoa(ip(rival)), "lladdr", mac(rival).hex(":"),
-                             "nud", "permanent", "dev", INTERFAZ)
-            archivo = Path(carpeta) / ejecutable
-            entorno = {**os.environ, "WINEPREFIX": carpeta, "WINEDEBUG": "-all"}
-            juego = subprocess.Popen((wine, "explorer", f"/desktop=Nexo-LAN-{puesto},960x540", archivo.name),
-                                     cwd=archivo.parent, env=entorno, stdout=subprocess.DEVNULL)
-            try:
-                canal.send(b"LISTO")
-                canal.setblocking(False)
-                while juego.poll() is None:
-                    listos, _, _ = select.select((tap, canal), (), (), 0.5)
-                    for entrada in listos:
-                        try:
-                            if entrada == canal:
-                                trama = canal.recv(MTU + 14)
-                                if not trama:
-                                    return
-                                tap.write(trama)
-                            else:
-                                canal.send(tap.read(MTU + 14))
-                        except BlockingIOError:
-                            continue
-            finally:
-                wineserver = Path(wine).with_name("wineserver")
-                with contextlib.suppress(OSError, subprocess.SubprocessError):
-                    subprocess.run((wineserver, "-k"), env=entorno, timeout=3, check=False)
+def ejecutar_adaptador(canal, puesto, puestos):
+    ejecutar_ip("link", "set", "lo", "up")
+    direccion = socket.inet_ntoa(ip(puesto)) + "/24"
+    with abrir_tap_linux(INTERFAZ, direccion, mac(puesto), MTU) as tap:
+        for rival in puestos.replace(puesto, ""):
+            ejecutar_ip("neigh", "replace", socket.inet_ntoa(ip(rival)), "lladdr", mac(rival).hex(":"),
+                         "nud", "permanent", "dev", INTERFAZ)
+        canal.send(b"LISTO")
+        canal.setblocking(False)
+        while True:
+            listos, _, _ = select.select((tap, canal), (), ())
+            for entrada in listos:
                 try:
-                    juego.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    juego.kill()
-                    juego.wait()
+                    if entrada == canal:
+                        trama = canal.recv(MTU + 14)
+                        if not trama:
+                            return
+                        tap.write(trama)
+                    else:
+                        canal.send(tap.read(MTU + 14))
+                except BlockingIOError:
+                    continue
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "--lutris":
+        try:
+            sys.exit(lanzar_con_lutris(sys.argv[2], sys.argv[3:]))
+        except (OSError, ValueError) as error:
+            print(f"Nexo-LAN: {error}", file=sys.stderr)
+            sys.exit(1)
     descriptor, *argumentos = sys.argv[1:]
     with socket.socket(fileno=int(descriptor)) as canal:
         try:
-            ejecutar_juego(canal, *argumentos)
+            ejecutar_adaptador(canal, *argumentos)
         except (OSError, subprocess.SubprocessError, ValueError) as error:
             detalle = getattr(error, "stderr", None) or str(error)
             with contextlib.suppress(OSError):

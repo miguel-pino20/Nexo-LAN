@@ -110,7 +110,7 @@ def main():
             if opciones.interno:
                 comprobar_broadcast_linux()
             elif shutil.which("unshare") and shutil.which("ip"):
-                subprocess.run(("unshare", "--user", "--map-root-user", "--net",
+                subprocess.run(("unshare", "--map-current-user", "--keep-caps", "--net",
                                 sys.executable, os.path.abspath(__file__), "--comprobar", "--interno"), check=True)
             else:
                 raise OSError("Se requieren los comandos unshare e ip.")
