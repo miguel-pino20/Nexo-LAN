@@ -9,6 +9,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog
 
+from adaptador_lan import comando_adaptador
 from aspecto import JUEGOS, RECURSOS, Portada, aplicar
 from threading import Event
 from discord_cliente import archivo_sesion, recuperar_sesion, guardar_sesion, vincular_discord, descargar_avatar
@@ -29,6 +30,8 @@ class Ventana:
         self.encuentro = None
         self.ocupada = False
         self.cerrando = False
+        self.adaptador_listo = None
+        self.comprobando_adaptador = False
         datos = json.loads(Path(__file__).with_name("juegos.json").read_text(encoding="utf-8"))
         self.catalogo = {clave: {"nombre": valor} if isinstance(valor, str) else valor
                          for clave, valor in datos.items()}
@@ -118,6 +121,8 @@ class Ventana:
         self.abrir_crear = ttk.Button(acciones, text="Crear sala", style="Principal.TButton",
                                      command=self.modal_sala)
         self.abrir_crear.pack(side="left")
+        self.boton_adaptador = ttk.Button(acciones, text="Preparar adaptador",
+                                          command=lambda: self.ejecutar(self.instalar_adaptador))
         self.configurar = ttk.Button(acciones, text="Configuración del juego",
                                      command=self.abrir_configuracion)
         self.configurar.pack(side="right")
@@ -203,18 +208,21 @@ class Ventana:
         datos = self.datos_ssss
         activa = bool(self.sala or self.escritor or self.encuentro or datos.get("activa"))
         libre = not activa and not self.ocupada and not self.cerrando and not self.iniciando_ssss
+        bloqueada = self.requiere_adaptador() and self.adaptador_listo is not True
+        salas_disponibles = libre and not bloqueada
         seleccion = self.tabla.selection()
         entra = bool(seleccion and (seleccion[0] in self.buscador.salas or seleccion[0] in self.publicas))
         for boton, habilitado in (
-            (self.abrir_crear, libre and (self.perfil and datos.get("crear") if es_ssss else True)),
-            (self.unir_codigo, libre and (self.perfil and datos.get("crear") if es_ssss else True)),
-            (self.entrar, libre and (self.perfil and seleccion and datos.get("entrar") if es_ssss else entra)),
+            (self.abrir_crear, salas_disponibles and (self.perfil and datos.get("crear") if es_ssss else True)),
+            (self.unir_codigo, salas_disponibles and (self.perfil and datos.get("crear") if es_ssss else True)),
+            (self.entrar, salas_disponibles and (self.perfil and seleccion and datos.get("entrar") if es_ssss else entra)),
+            (self.boton_adaptador, libre and not self.comprobando_adaptador),
             (self.detener, not self.cerrando and not self.ocupada and (datos.get("salir") if es_ssss else activa)),
             (self.discord, libre),
             (self.configurar, not self.cerrando and (self.ssss is not None if es_ssss else libre)),
         ):
             boton.state(["!disabled" if habilitado else "disabled"])
-        self.campo_codigo.configure(state="normal" if libre else "readonly")
+        self.campo_codigo.configure(state="normal" if salas_disponibles else "readonly")
         for clave, boton in self.botones_juego.items():
             boton.configure(style="Seleccionado.Juego.TButton" if clave == self.clave() else "Juego.TButton")
             boton.state(["!disabled" if libre or clave == self.clave() and not self.cerrando else "disabled"])
@@ -223,11 +231,55 @@ class Ventana:
         self.discord.configure(text="Desconectar Discord" if self.perfil else "Vincular Discord")
         self.abrir_crear.configure(text="Reabrir sala" if es_ssss and datos.get("heredada") else "Crear sala")
         online = datos.get("online", True) if es_ssss else self.modo.get() == "online"
-        self.modo_visible.configure(text=("SSSS Online" if es_ssss else "Nexo-LAN Online") if online else "Red local")
+        modo = ("SSSS Online" if es_ssss else "Nexo-LAN Online") if online else "Red local"
+        if bloqueada:
+            modo = "Comprobando adaptador…" if self.comprobando_adaptador else "Adaptador requerido"
+            self.boton_adaptador.pack(side="left", padx=(8, 0), after=self.abrir_crear)
+        else:
+            self.boton_adaptador.pack_forget()
+        self.modo_visible.configure(text=modo)
         if online:
             self.fila_codigo.pack(fill="x", pady=(0, 5))
         else:
             self.fila_codigo.pack_forget()
+
+    def requiere_adaptador(self, *, online=None):
+        if online is None:
+            online = self.modo.get() == "online"
+        return online and self.catalogo[self.clave()].get("adaptador_online", False)
+
+    def actualizar_adaptador(self):
+        if self.requiere_adaptador() and not self.comprobando_adaptador:
+            self.comprobando_adaptador = True
+            self.adaptador_listo = None
+            self.bucle.create_task(self.comprobar_adaptador())
+
+    async def comprobar_adaptador(self):
+        proceso = None
+        try:
+            proceso = await asyncio.create_subprocess_exec(
+                *comando_adaptador(), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+            self.adaptador_listo = await asyncio.wait_for(proceso.wait(), 12) == 0
+        except (OSError, TimeoutError):
+            self.adaptador_listo = False
+        finally:
+            if proceso is not None and proceso.returncode is None:
+                try:
+                    proceso.kill()
+                except ProcessLookupError:
+                    pass
+                await proceso.wait()
+            self.comprobando_adaptador = False
+            self.controles()
+        return self.adaptador_listo
+
+    async def instalar_adaptador(self):
+        proceso = await asyncio.create_subprocess_exec(*comando_adaptador(instalar=True))
+        await proceso.wait()
+        if await self.comprobar_adaptador():
+            self.estado.set("Adaptador de Nexo-LAN listo.")
+        else:
+            self.estado.set("Falta un adaptador operativo. Revisa el resultado de la instalación.")
 
     def modal(self, titulo):
         ventana = tk.Toplevel(self.raiz)
@@ -475,6 +527,7 @@ class Ventana:
         self.modos[self.clave()] = self.modo.get()
         self.publicas.clear()
         self.guardar()
+        self.actualizar_adaptador()
         self.refrescar()
         self.controles()
 
@@ -497,6 +550,7 @@ class Ventana:
         self.capacidad.set(str(juego.get("max_jugadores", 16)))
         self.publicar.set(True)
         self.publicas.clear()
+        self.actualizar_adaptador()
         if guardar:
             self.guardar()
         if clave == "ssss":
@@ -768,6 +822,8 @@ class Ventana:
 
     async def abrir_encuentro(self, anfitrion):
         clave = self.clave()
+        if self.requiere_adaptador(online=True) and not await self.comprobar_adaptador():
+            raise ValueError("Prepara el adaptador de Nexo-LAN antes de crear o unirte a una sala online.")
         encuentro = Encuentro(clave, anfitrion, self.codigo.get(),
                               int(self.capacidad.get()) if anfitrion else self.catalogo[clave].get("max_jugadores", 16),
                               self.estado_encuentro)

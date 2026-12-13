@@ -16,6 +16,16 @@ Para comparar instalaciones, copia el SHA-256 de un equipo al campo **SHA-256 de
 
 En **Configuración del juego**, selecciona la carpeta que contiene `speed.exe`. Nexo-LAN calcula su SHA-256 y lo compara con las huellas registradas en `juegos.json`. El catálogo incluye la huella de una copia 1.3 confirmada por su propietario.
 
+## Adaptador para juegos con descubrimiento LAN
+
+En Fedora, `python3 adaptador_lan.py --comprobar` crea un TAP temporal en una red aislada y comprueba que un broadcast UDP llega al adaptador. Utiliza el controlador TUN/TAP incluido en Linux.
+
+En Windows 10 y 11, **Nexo-Lan.bat** comprueba si está instalado **Nexo-LAN Juegos**. Si falta, ofrece instalarlo y Windows solicita permiso de administrador al aceptar. También puedes ejecutar **Instalar-Adaptador-Nexo.bat** junto a **Instalar-Adaptador-Nexo.ps1**. El instalador verifica el SHA-256 del paquete oficial firmado TAP-Windows6. Puedes comprobar la instalación con `python adaptador_lan.py --comprobar`.
+
+Los juegos que requieren este adaptador bloquean **Crear sala** y **Entrar a la sala** en modo Online hasta que la comprobación pase. El botón **Preparar adaptador** abre el instalador de Windows o una terminal en Linux. En Linux, el asistente usa el gestor disponible de Fedora, CachyOS/Arch, Ubuntu/Debian u openSUSE para instalar solo las utilidades que falten y carga `tun` si hace falta. Si el kernel o la política del sistema impiden crear la red aislada, la prueba muestra el error.
+
+El adaptador se puede reutilizar con otros juegos. Cada integración tiene que decidir qué paquetes transportar entre los jugadores. El puente de Most Wanted entre Fedora y Windows todavía está pendiente.
+
 ## Warcraft III y The Frozen Throne
 
 Selecciona una vez la carpeta común que contiene `war3.exe`. Nexo-LAN lee la versión y el SHA-256 de ese ejecutable compartido. Cada edición tiene su propio listado y sus propios códigos de sala. Abre la edición correspondiente desde su acceso habitual y crea la partida desde el menú de red local del juego.
