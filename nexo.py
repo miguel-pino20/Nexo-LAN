@@ -16,6 +16,7 @@ from perfil_discord import url_api_configurada
 
 from encuentro import COORDINADOR, Encuentro
 from conector import Buscador, Sala, conectar, nombre_valido
+from version_juego import identificar_ejecutable
 
 
 class Ventana:
@@ -31,7 +32,6 @@ class Ventana:
         datos = json.loads(Path(__file__).with_name("juegos.json").read_text(encoding="utf-8"))
         self.catalogo = {clave: {"nombre": valor} if isinstance(valor, str) else valor
                          for clave, valor in datos.items()}
-        self.catalogo["ssss"] = {"nombre": "Saint Seiya Soldiers’ Soul", "max_jugadores": 4}
         self.preferencias = archivo_sesion().with_name("configuracion.json")
         try:
             prefs = json.loads(self.preferencias.read_text(encoding="utf8"))
@@ -295,7 +295,9 @@ class Ventana:
     def elegir_carpeta(self, padre):
         ruta = filedialog.askdirectory(parent=padre, initialdir=self.ruta.get() or None)
         if ruta:
-            self.carpetas[self.clave()] = ruta
+            juego = self.clave()
+            clave_carpeta = self.catalogo[juego].get("carpeta_compartida", juego)
+            self.carpetas[clave_carpeta] = ruta
             self.ruta.set(ruta)
             self.guardar()
 
@@ -309,6 +311,8 @@ class Ventana:
         fila.pack(fill="x")
         ttk.Entry(fila, textvariable=self.ruta, state="readonly", width=42).pack(side="left", fill="x", expand=True)
         ttk.Button(fila, text="Examinar…", command=lambda: self.elegir_carpeta(ventana)).pack(side="right", padx=(8, 0))
+        if self.catalogo[self.clave()].get("ejecutables"):
+            self.mostrar_version_juego(ventana, panel, self.ruta)
         ttk.Label(panel, text="Modo de juego").pack(anchor="w", pady=(12, 4))
         modos = ttk.Frame(panel)
         modos.pack(fill="x")
@@ -318,6 +322,68 @@ class Ventana:
         ttk.Label(panel, text="Nombre del jugador").pack(anchor="w", pady=(12, 4))
         ttk.Entry(panel, textvariable=self.nombre, state="readonly" if self.perfil else "normal").pack(fill="x")
         ttk.Button(panel, text="Cerrar", command=ventana.destroy).pack(anchor="e", pady=(12, 0))
+
+    def mostrar_version_juego(self, ventana, panel, carpeta):
+        detectada = tk.StringVar(master=ventana)
+        huella = tk.StringVar(master=ventana)
+        referencia = tk.StringVar(master=ventana)
+        resultado = tk.StringVar(master=ventana)
+        juego = self.catalogo[self.clave()]
+        rutas = juego["ejecutables"]
+        nombre = Path(rutas[0]).name
+        versiones = juego.get("versiones_sha256", {})
+
+        def validar():
+            huella.set("")
+            detectada.set(f"Pendiente de leer {nombre}")
+            ruta = carpeta.get()
+            if not ruta:
+                resultado.set(f"Selecciona la carpeta del juego para leer {nombre}.")
+                return
+            try:
+                version, calculada = identificar_ejecutable(ruta, rutas, versiones)
+            except OSError:
+                resultado.set(f"No se pudo leer {nombre} en la carpeta seleccionada.")
+                return
+            huella.set(calculada)
+            reconocida = versiones.get(calculada)
+            detectada.set(version)
+            esperada = referencia.get().strip().lower()
+            if not esperada and reconocida:
+                resultado.set(f"{nombre} coincide con la referencia registrada de la versión {reconocida}.")
+            elif not esperada:
+                resultado.set("Comparte la huella o pega la de una copia de referencia.")
+            elif len(esperada) != 64 or any(c not in "0123456789abcdef" for c in esperada):
+                resultado.set("La huella de referencia debe tener 64 caracteres hexadecimales.")
+            elif calculada == esperada:
+                resultado.set(f"Los archivos {nombre} son idénticos.")
+            else:
+                resultado.set(f"Los archivos {nombre} son diferentes.")
+
+        ttk.Label(panel, text="Versión detectada").pack(anchor="w", pady=(12, 4))
+        ttk.Label(panel, textvariable=detectada).pack(anchor="w")
+        ttk.Label(panel, text=f"SHA-256 de {nombre}").pack(anchor="w", pady=(8, 4))
+        ttk.Entry(panel, textvariable=huella, state="readonly", width=66).pack(fill="x")
+        ttk.Label(panel, text="SHA-256 de otro jugador (opcional)").pack(anchor="w", pady=(8, 4))
+        ttk.Entry(panel, textvariable=referencia).pack(fill="x")
+        ttk.Button(panel, text="Validar ejecutable", command=validar).pack(anchor="w", pady=(6, 0))
+        ttk.Label(panel, textvariable=resultado, wraplength=460).pack(anchor="w", pady=(4, 0))
+
+        def limpiar_resultado(*_):
+            resultado.set("Pulsa Validar ejecutable para comparar las huellas.")
+
+        referencia.trace_add("write", limpiar_resultado)
+        self.observar_carpeta(ventana, carpeta, validar)
+
+    @staticmethod
+    def observar_carpeta(ventana, carpeta, actualizar):
+        def limpiar_observador(evento):
+            if evento.widget == ventana:
+                carpeta.trace_remove("write", observador)
+
+        observador = carpeta.trace_add("write", lambda *_: actualizar())
+        ventana.bind("<Destroy>", limpiar_observador, add="+")
+        actualizar()
 
     def abrir_configuracion_ssss(self):
         ventana, panel = self.modal("Configuración del juego")
@@ -339,6 +405,7 @@ class Ventana:
         campo.pack(side="left", fill="x", expand=True)
         selector = ttk.Button(fila, text="Examinar…", command=examinar)
         selector.pack(side="right", padx=(8, 0))
+        self.mostrar_version_juego(ventana, panel, carpeta)
 
         ttk.Label(panel, text="Modo de juego").pack(anchor="w", pady=(14, 4))
         modos = ttk.Frame(panel)
@@ -425,7 +492,8 @@ class Ventana:
         modo = self.modos.get(clave, self.modo_anterior)
         self.modo.set("lan" if modo == "lan" else "online")
         self.portada.seleccionar(clave, juego["nombre"])
-        self.ruta.set(self.carpetas.get(clave, ""))
+        clave_carpeta = juego.get("carpeta_compartida", clave)
+        self.ruta.set(self.carpetas.get(clave_carpeta, ""))
         self.capacidad.set(str(juego.get("max_jugadores", 16)))
         self.publicar.set(True)
         self.publicas.clear()

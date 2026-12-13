@@ -8,6 +8,18 @@ Los clientes de Nexo-LAN usan el puerto 47603 de Jellymangel mediante TCP para e
 
 Para probar Nexo-LAN desde dos redes, comprueba que ambos clientes muestran dos participantes y un par con UDP directo. El estado verifica el enlace entre auxiliares. La integración del tráfico de partida depende de cada juego.
 
+**Versión detectada** aparece en la configuración de cada juego. Nexo-LAN usa el SHA-256 del catálogo o la versión incluida en el ejecutable. Cuando solo puede identificar la compilación, muestra la fecha del encabezado de Windows y el comienzo de la huella. Para SWAT 4, selecciona la carpeta del juego o la carpeta `System`.
+
+Para comparar instalaciones, copia el SHA-256 de un equipo al campo **SHA-256 de otro jugador (opcional)** del otro y pulsa **Validar ejecutable**. Si coinciden, ambos archivos `speed.exe` son idénticos. La prueba de carrera comprueba el funcionamiento del multijugador.
+
+## Need for Speed Most Wanted (2005)
+
+En **Configuración del juego**, selecciona la carpeta que contiene `speed.exe`. Nexo-LAN calcula su SHA-256 y lo compara con las huellas registradas en `juegos.json`. El catálogo incluye la huella de una copia 1.3 confirmada por su propietario.
+
+## Warcraft III y The Frozen Throne
+
+Selecciona una vez la carpeta común que contiene `war3.exe`. Nexo-LAN lee la versión y el SHA-256 de ese ejecutable compartido. Cada edición tiene su propio listado y sus propios códigos de sala. Abre la edición correspondiente desde su acceso habitual y crea la partida desde el menú de red local del juego.
+
 ## Saint Seiya Soldiers’ Soul
 
 Mantén **Auxiliar-SSSS** junto a **Nexo-LAN** o define `NEXO_SSSS_DIR` con la ruta del auxiliar. Al elegir **Saint Seiya Soldiers’ Soul**, Nexo-LAN abre el auxiliar en segundo plano y usa el perfil de la cabecera. El directorio en línea pertenece a Nexo-LAN. Las invitaciones empiezan por `nexo/` y se comparten con otros usuarios del launcher. Se pueden crear salas de dos a cuatro jugadores y elegir si se publican.

@@ -15,6 +15,8 @@ JUEGOS = {
     "swat4_competitivo": ("S4", "#98b8f0", "#253959"),
     "nfsmw2005": ("MW", "#f2a866", "#523325"),
     "ssss": ("SS", "#f1ce7f", "#503a45"),
+    "warcraft3": ("WC3", "#e8bb75", "#473626"),
+    "warcraft3_tft": ("TFT", "#9dd9ee", "#263f55"),
 }
 
 
@@ -59,7 +61,13 @@ class Portada(tk.Canvas):
     def __init__(self, padre):
         super().__init__(padre, height=208, background=FONDO, highlightthickness=0)
         self.clave = self.nombre = ""
-        self.ilustracion = tk.PhotoImage(master=self, file=RECURSOS / "ssss.png")
+        self.ilustraciones = {}
+        for clave in JUEGOS:
+            archivo = RECURSOS / f"{clave}.png"
+            if clave == "prueba" or not archivo.is_file():
+                continue
+            imagen = tk.PhotoImage(master=self, file=archivo)
+            self.ilustraciones[clave] = imagen if clave == "ssss" else imagen.zoom(2)
         self.bind("<Configure>", self.dibujar)
 
     def seleccionar(self, clave, nombre):
@@ -79,12 +87,16 @@ class Portada(tk.Canvas):
         self.create_polygon(0, 0, corte + 100, 0, corte, alto, 0, alto,
                             fill="#141e2c", outline="")
         if self.clave == "ssss":
-            self.create_image(ancho - 116, alto // 2, image=self.ilustracion)
+            self.create_image(ancho - 116, alto // 2, image=self.ilustraciones[self.clave])
         else:
             self.create_polygon(ancho - 101, 24, ancho - 27, 99, ancho - 129, alto - 20,
                                 ancho - 203, 110, outline=acento, fill=base, width=2)
-            self.create_text(ancho - 115, alto // 2, text=JUEGOS.get(self.clave, JUEGOS["prueba"])[0],
-                             fill=acento, font=("TkDefaultFont", 26, "bold"))
+            imagen = self.ilustraciones.get(self.clave)
+            if imagen is not None:
+                self.create_image(ancho - 115, alto // 2, image=imagen)
+            else:
+                self.create_text(ancho - 115, alto // 2, text=JUEGOS.get(self.clave, JUEGOS["prueba"])[0],
+                                 fill=acento, font=("TkDefaultFont", 26, "bold"))
         self.create_line(26, 54, 66, 54, fill=acento, width=3)
         self.create_text(26, 67, text=self.nombre, anchor="nw", fill=TEXTO,
                          width=max(260, ancho - 265),
