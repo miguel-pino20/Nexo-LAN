@@ -17,6 +17,7 @@ from perfil_discord import url_api_configurada
 
 from encuentro import COORDINADOR, Encuentro
 from conector import Buscador, Sala, conectar, nombre_valido
+from puente_juego import PuenteJuego, localizar_wine
 from version_juego import identificar_ejecutable
 
 
@@ -28,6 +29,7 @@ class Ventana:
         self.buscador = Buscador()
         self.sala = self.escritor = self.monitor = None
         self.encuentro = None
+        self.puente_juego = None
         self.ocupada = False
         self.cerrando = False
         self.adaptador_listo = None
@@ -260,7 +262,7 @@ class Ventana:
             proceso = await asyncio.create_subprocess_exec(
                 *comando_adaptador(), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
             self.adaptador_listo = await asyncio.wait_for(proceso.wait(), 12) == 0
-        except (OSError, TimeoutError):
+        except (OSError, TimeoutError, asyncio.TimeoutError):
             self.adaptador_listo = False
         finally:
             if proceso is not None and proceso.returncode is None:
@@ -365,6 +367,21 @@ class Ventana:
         ttk.Button(fila, text="Examinar…", command=lambda: self.elegir_carpeta(ventana)).pack(side="right", padx=(8, 0))
         if self.catalogo[self.clave()].get("ejecutables"):
             self.mostrar_version_juego(ventana, panel, self.ruta)
+        juego = self.catalogo[self.clave()]
+        if juego.get("trafico_lan"):
+            estado_puente = tk.StringVar(master=ventana)
+
+            def comprobar_carpeta_online():
+                try:
+                    localizar_wine(self.ruta.get(), juego["ejecutables"])
+                except (OSError, ValueError) as error:
+                    estado_puente.set(str(error))
+                else:
+                    estado_puente.set("Nexo-LAN abrirá el juego al crear o unirte a una sala online.")
+
+            ttk.Label(panel, textvariable=estado_puente, wraplength=460, style="Detalle.TLabel").pack(
+                anchor="w", pady=(6, 0))
+            self.observar_carpeta(ventana, self.ruta, comprobar_carpeta_online)
         ttk.Label(panel, text="Modo de juego").pack(anchor="w", pady=(12, 4))
         modos = ttk.Frame(panel)
         modos.pack(fill="x")
@@ -797,7 +814,7 @@ class Ventana:
         async def operar():
             try:
                 await accion()
-            except (OSError, ValueError, KeyError, TimeoutError) as error:
+            except (OSError, ValueError, KeyError, TimeoutError, asyncio.TimeoutError) as error:
                 self.estado.set(str(error) or "La sala dejó de responder.")
             finally:
                 self.ocupada = False
@@ -822,6 +839,9 @@ class Ventana:
 
     async def abrir_encuentro(self, anfitrion):
         clave = self.clave()
+        juego = self.catalogo[clave]
+        perfil = juego.get("trafico_lan")
+        configuracion = localizar_wine(self.ruta.get(), juego["ejecutables"]) if perfil else None
         if self.requiere_adaptador(online=True) and not await self.comprobar_adaptador():
             raise ValueError("Prepara el adaptador de Nexo-LAN antes de crear o unirte a una sala online.")
         encuentro = Encuentro(clave, anfitrion, self.codigo.get(),
@@ -830,11 +850,29 @@ class Ventana:
         if anfitrion and self.publicar.get():
             encuentro.nombre_publico = self.jugador()
         await encuentro.abrir()
+        if configuracion:
+            puente = None
+            try:
+                await asyncio.wait_for(encuentro.asignado.wait(), 12)
+                if encuentro.llena:
+                    raise ValueError("La sala está llena.")
+                puente = PuenteJuego(encuentro, perfil, self.juego_cerrado)
+                await puente.abrir(configuracion)
+            except BaseException:
+                if puente:
+                    await puente.cerrar()
+                encuentro.cerrar()
+                raise
+            self.puente_juego = puente
         self.encuentro = encuentro
         self.codigo.set(encuentro.invitacion)
         if anfitrion:
             self.mostrar_invitacion(encuentro.invitacion)
         self.refrescar()
+
+    def juego_cerrado(self):
+        if not self.cerrando:
+            self.ejecutar(self.salir)
 
     async def crear(self):
         juego = self.catalogo[self.clave()]
@@ -875,6 +913,9 @@ class Ventana:
         self.controles()
 
     async def salir(self):
+        if self.puente_juego:
+            await self.puente_juego.cerrar()
+            self.puente_juego = None
         if self.encuentro:
             self.encuentro.cerrar()
             self.encuentro = None

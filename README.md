@@ -16,6 +16,8 @@ Para comparar instalaciones, copia el SHA-256 de un equipo al campo **SHA-256 de
 
 En **Configuración del juego**, selecciona la carpeta que contiene `speed.exe`. Nexo-LAN calcula su SHA-256 y lo compara con las huellas registradas en `juegos.json`. El catálogo incluye la huella de una copia 1.3 confirmada por su propietario.
 
+En Linux, selecciona `speed.exe` dentro de su prefijo Wine y entra a la misma sala de **Nexo-LAN Online** en ambos equipos. El launcher abre cada copia de Most Wanted en una red aislada y reenvía los puertos UDP 9999 y 3658 y TCP 9900 por el enlace directo de la sala. Dentro del juego, usa **Create Server** en el equipo anfitrión y **Join** en el invitado. Se necesita Wine en el PATH. Puedes seleccionar otro binario Wine mediante `NEXO_NFS_WINE`.
+
 ## Adaptador para juegos con descubrimiento LAN
 
 En Fedora, `python3 adaptador_lan.py --comprobar` crea un TAP temporal en una red aislada y comprueba que un broadcast UDP llega al adaptador. Utiliza el controlador TUN/TAP incluido en Linux.
@@ -24,7 +26,7 @@ En Windows 10 y 11, **Nexo-Lan.bat** comprueba si está instalado **Nexo-LAN Jue
 
 Los juegos que requieren este adaptador bloquean **Crear sala** y **Entrar a la sala** en modo Online hasta que la comprobación pase. El botón **Preparar adaptador** abre el instalador de Windows o una terminal en Linux. En Linux, el asistente usa el gestor disponible de Fedora, CachyOS/Arch, Ubuntu/Debian u openSUSE para instalar solo las utilidades que falten y carga `tun` si hace falta. Si el kernel o la política del sistema impiden crear la red aislada, la prueba muestra el error.
 
-El adaptador se puede reutilizar con otros juegos. Cada integración tiene que decidir qué paquetes transportar entre los jugadores. El puente de Most Wanted entre Fedora y Windows todavía está pendiente.
+El adaptador se puede reutilizar con otros juegos. Cada integración puede definir los puertos en `trafico_lan` de `juegos.json`. El puente de Most Wanted en Windows todavía está pendiente.
 
 ## Warcraft III y The Frozen Throne
 

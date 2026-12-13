@@ -10,6 +10,7 @@
     "nombre": "Need for Speed Most Wanted (2005)",
     "max_jugadores": 4,
     "adaptador_online": true,
+    "trafico_lan": {"difusion_udp": [9999], "tcp": [9900], "udp": [3658]},
     "ejecutables": ["speed.exe"],
     "versiones_sha256": {
       "b248271bf8eac8c9b283b8c95e3add672b713bf529b05f1780e58268493b9d06": "1.3"

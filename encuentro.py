@@ -44,13 +44,18 @@ class Encuentro:
             raise ValueError("Introduce el código completo del juego seleccionado.")
         self.invitacion = invitacion.strip()
         self.codigo = hashlib.sha256(self.invitacion.encode()).hexdigest()[:24]
-        self.sonda = b"NEXO " + hmac.digest(bytes.fromhex(secreto), b"encuentro", "sha256")
+        secreto = bytes.fromhex(secreto)
+        self.sonda = b"NEXO " + hmac.digest(secreto, b"encuentro", "sha256")
+        self.clave_juego = hmac.digest(secreto, b"adaptador/" + self.invitacion.encode(), "sha256")
         self.informar = informar
         self.participantes = None
         self.rutas = {}
         self.vistos = {}
         self.udp = self.tarea = None
         self.llena = False
+        self.puesto = None
+        self.asignado = asyncio.Event()
+        self.recibir_juego = None
 
     async def abrir(self):
         bucle = asyncio.get_running_loop()
@@ -94,9 +99,12 @@ class Encuentro:
         if origen != self.servidor:
             if hmac.compare_digest(datos, self.sonda) and any(origen in r for r in self.rutas.values()):
                 self.vistos[origen] = ahora
+            elif self.recibir_juego is not None:
+                self.recibir_juego(datos, origen)
             return
         if datos == f"F {self.codigo}".encode():
             self.llena = True
+            self.asignado.set()
             self.informar("La sala está llena. Pulsa Salir de la sala para volver.")
             return
         try:
@@ -110,6 +118,8 @@ class Encuentro:
         except ValueError:
             return
         self.participantes = 1 + len(rutas)
+        self.puesto = partes[2]
+        self.asignado.set()
         self.rutas = rutas
         self.ultima = ahora
         self.vistos = {ip: t for ip, t in self.vistos.items() if ahora - t < 5}
