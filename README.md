@@ -20,6 +20,8 @@ En Linux, usa **Copiar prefijo de Lutris** en **Configuración del juego**. Pega
 
 Entra a la misma sala de **Nexo-LAN Online** en ambos equipos y después pulsa **Jugar** en Lutris. Lutris conserva el runner y el prefijo del juego. Nexo-LAN prepara una red aislada y reenvía los puertos UDP 9999 y 3658 y TCP 9900 por el enlace directo o por Jellymangel de respaldo. Dentro de Most Wanted, usa **Create Server** en el anfitrión y **Join** en el invitado. UMU utiliza el runtime ya instalado durante la sesión. Fuera de una sala, el mismo acceso de Lutris inicia el juego en la red habitual.
 
+Para que Nexo-LAN abra el juego al crear o unirte a la sala, elige una versión instalada en **Versión de Wine o Proton para el modo Online**. El launcher detecta Wine del sistema, los runners de Lutris y los Proton instalados, incluidos GE-Proton y Proton-CachyOS. Guarda la elección y usa esa versión dentro de una copia temporal del prefijo. Proton requiere `umu-run` y un runtime ya preparado. **Lutris (inicio manual)** conserva la opción de abrir el juego desde Lutris.
+
 ## Adaptador para juegos con descubrimiento LAN
 
 En Fedora, `python3 adaptador_lan.py --comprobar` crea un TAP temporal en una red aislada y comprueba que un broadcast UDP llega al adaptador. Utiliza el controlador TUN/TAP incluido en Linux.

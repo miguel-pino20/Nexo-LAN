@@ -11,6 +11,7 @@ from pathlib import Path
 import secrets
 import select
 import shlex
+import shutil
 import socket
 import struct
 import subprocess
@@ -85,6 +86,84 @@ def prefijo_lutris(ejecutable):
     return shlex.join((sys.executable, "-B", str(Path(__file__).resolve()), "--lutris", str(ejecutable)))
 
 
+def versiones_wine():
+    datos = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    bases = (datos / "lutris/runners/wine",
+             Path.home() / ".var/app/net.lutris.Lutris/data/lutris/runners/wine")
+    opciones = {}
+    encontrados = set()
+    sistema = shutil.which("wine")
+    if sistema:
+        try:
+            version = subprocess.check_output((sistema, "--version"), text=True, timeout=2,
+                                              stderr=subprocess.DEVNULL).strip()
+        except (OSError, subprocess.SubprocessError):
+            version = ""
+        opciones[f"Wine del sistema ({version})" if version else "Wine del sistema"] = sistema
+        encontrados.add(Path(sistema).resolve())
+    for base in bases:
+        for archivo in sorted(base.glob("*/bin/wine")):
+            real = archivo.resolve()
+            if ((archivo.parents[1] / "proton").is_file() or real in encontrados
+                    or not archivo.is_file() or not os.access(archivo, os.X_OK)):
+                continue
+            nombre = archivo.parents[1].name
+            opciones[f"{nombre} (Flatpak)" if base == bases[1] else nombre] = str(archivo)
+            encontrados.add(real)
+    protones = (
+        *bases,
+        datos / "Steam/compatibilitytools.d",
+        datos / "Steam/steamapps/common",
+        datos / "umu/compatibilitytools",
+        Path.home() / ".steam/root/compatibilitytools.d",
+        Path.home() / ".steam/steam/compatibilitytools.d",
+        Path.home() / ".var/app/com.valvesoftware.Steam/data/Steam/compatibilitytools.d",
+        Path("/usr/share/steam/compatibilitytools.d"),
+        Path("/usr/local/share/steam/compatibilitytools.d"),
+    )
+    for base in protones:
+        for archivo in sorted(base.glob("*/proton")):
+            if not archivo.is_file() or not os.access(archivo, os.X_OK):
+                continue
+            carpeta = archivo.parent.resolve()
+            if carpeta in encontrados:
+                continue
+            nombre = archivo.parent.name
+            etiqueta = f"{nombre} (Proton)"
+            if etiqueta in opciones:
+                etiqueta = f"{nombre} ({base})"
+            opciones[etiqueta] = str(carpeta)
+            encontrados.add(carpeta)
+    return opciones
+
+
+def localizar_umu():
+    sistema = shutil.which("umu-run")
+    if sistema:
+        return sistema
+    datos = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    for base in (datos / "lutris/runtime", Path("/usr/share"), Path("/usr/local/share"),
+                 Path.home() / ".var/app/net.lutris.Lutris/data/lutris/runtime"):
+        archivo = base / "umu/umu-run"
+        if archivo.is_file() and os.access(archivo, os.X_OK):
+            return str(archivo)
+    raise ValueError("Para iniciar el Proton seleccionado se necesita umu-run instalado.")
+
+
+def prefijo_wine(ejecutable, wine):
+    if not shutil.which("setpriv"):
+        raise ValueError("Para abrir el juego automáticamente se necesita setpriv (util-linux).")
+    ruta = Path(wine)
+    if (ruta / "proton").is_file() and os.access(ruta / "proton", os.X_OK):
+        localizar_umu()
+    elif not ruta.is_file() or not os.access(ruta, os.X_OK):
+        raise ValueError("La versión de Wine o Proton seleccionada ya no está disponible.")
+    for carpeta in ejecutable.parents:
+        if (carpeta / "system.reg").is_file() and ejecutable.is_relative_to(carpeta / "drive_c"):
+            return carpeta
+    raise ValueError("Selecciona speed.exe dentro de una instalación de Wine o Proton.")
+
+
 def datos_red(pid):
     base = Path("/proc") / str(pid) / "ns"
     return {nombre: os.readlink(base / nombre) for nombre in ("user", "net")}
@@ -134,9 +213,13 @@ class PuenteJuego:
         self.recibidas = {}
         self.instancias_cerradas = {p: deque(maxlen=32) for p in self.puestos if p != self.puesto}
 
-    async def abrir(self, ejecutable):
+    async def abrir(self, ejecutable, wine=""):
         import fcntl
 
+        argumentos_wine = ()
+        if wine:
+            original = prefijo_wine(ejecutable, wine)
+            argumentos_wine = (str(original), str(ejecutable.relative_to(original)), wine)
         registro = archivo_sala(ejecutable)
         registro.parent.mkdir(parents=True, exist_ok=True)
         self.bloqueo_sala = registro.with_suffix(".lock").open("a")
@@ -153,7 +236,7 @@ class PuenteJuego:
             self.proceso = await asyncio.create_subprocess_exec(
                 "unshare", "--map-current-user", "--keep-caps", "--net",
                 sys.executable, "-B", str(Path(__file__).resolve()),
-                str(hijo.fileno()), self.puesto, self.puestos,
+                str(hijo.fileno()), self.puesto, self.puestos, *argumentos_wine,
                 pass_fds=(hijo.fileno(),), stdout=asyncio.subprocess.DEVNULL)
         finally:
             hijo.close()
@@ -259,28 +342,74 @@ class PuenteJuego:
             self.bloqueo_sala = None
 
 
-def ejecutar_adaptador(canal, puesto, puestos):
+@contextlib.contextmanager
+def abrir_wine(puesto, original="", ejecutable="", wine=""):
+    if not wine:
+        yield None
+        return
+
+    with tempfile.TemporaryDirectory(prefix="partida-", dir=estado_nexo()) as carpeta:
+        subprocess.run(("cp", "-a", "--reflink=auto", original + "/.", carpeta),
+                       check=True, capture_output=True, text=True)
+        archivo = Path(carpeta) / ejecutable
+        entorno = {**os.environ, "WINEPREFIX": carpeta,
+                   "WINEDEBUG": os.environ.get("NEXO_WINEDEBUG", "-all,err+all")}
+        if Path(wine).is_dir():
+            umu = localizar_umu()
+            entorno.update(PROTONPATH=wine, GAMEID="umu-default", WINEARCH="win64",
+                           PROTON_VERB="waitforexitandrun", UMU_RUNTIME_UPDATE="0")
+            comando = (umu, str(archivo))
+            detener = (umu, "wineboot", "-k")
+        else:
+            comando = (wine, "explorer", f"/desktop=Nexo-LAN-{puesto},960x540", archivo.name)
+            detener = (Path(wine).with_name("wineserver"), "-k")
+        # El adaptador conserva sus permisos en el espacio de red. Wine y el
+        # contenedor de Proton deben arrancar con las credenciales del usuario.
+        sin_capacidades = ("setpriv", "--inh-caps=-all", "--ambient-caps=-all", "--")
+        ruta = estado_nexo() / f"wine-{archivo.stem}-{puesto}.log"
+        with ruta.open("wb", buffering=0) as registro:
+            juego = subprocess.Popen((*sin_capacidades, *comando), cwd=archivo.parent, env=entorno,
+                                     stdout=registro, stderr=subprocess.STDOUT)
+            registro.write(f"Nexo-LAN: {archivo.name} iniciado con {wine}.\n".encode())
+            try:
+                yield juego
+            finally:
+                with contextlib.suppress(OSError, subprocess.SubprocessError):
+                    subprocess.run((*sin_capacidades, *detener), env={**entorno, "PROTON_VERB": "runinprefix"},
+                                   timeout=3, check=False,
+                                   stdout=registro, stderr=subprocess.STDOUT)
+                try:
+                    codigo = juego.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    juego.kill()
+                    codigo = juego.wait()
+                registro.write(f"\nNexo-LAN: Wine terminó con código {codigo}.\n".encode())
+
+
+def ejecutar_adaptador(canal, puesto, puestos, *argumentos_wine):
     ejecutar_ip("link", "set", "lo", "up")
     direccion = socket.inet_ntoa(ip(puesto)) + "/24"
     with abrir_tap_linux(INTERFAZ, direccion, mac(puesto), MTU) as tap:
         for rival in puestos.replace(puesto, ""):
             ejecutar_ip("neigh", "replace", socket.inet_ntoa(ip(rival)), "lladdr", mac(rival).hex(":"),
                          "nud", "permanent", "dev", INTERFAZ)
-        canal.send(b"LISTO")
-        canal.setblocking(False)
-        while True:
-            listos, _, _ = select.select((tap, canal), (), ())
-            for entrada in listos:
-                try:
-                    if entrada == canal:
-                        trama = canal.recv(MTU + 14)
-                        if not trama:
-                            return
-                        tap.write(trama)
-                    else:
-                        canal.send(tap.read(MTU + 14))
-                except BlockingIOError:
-                    continue
+        with abrir_wine(puesto, *argumentos_wine) as juego:
+            canal.send(b"LISTO")
+            canal.setblocking(False)
+            while juego is None or juego.poll() is None:
+                listos, _, _ = select.select((tap, canal), (), (), None if juego is None else 0.5)
+                for entrada in listos:
+                    try:
+                        if entrada == canal:
+                            trama = canal.recv(MTU + 14)
+                            if not trama:
+                                return
+                            tap.write(trama)
+                        else:
+                            canal.send(tap.read(MTU + 14))
+                    except BlockingIOError:
+                        continue
+            return juego.returncode
 
 
 if __name__ == "__main__":
@@ -293,7 +422,7 @@ if __name__ == "__main__":
     descriptor, *argumentos = sys.argv[1:]
     with socket.socket(fileno=int(descriptor)) as canal:
         try:
-            ejecutar_adaptador(canal, *argumentos)
+            sys.exit(ejecutar_adaptador(canal, *argumentos))
         except (OSError, subprocess.SubprocessError, ValueError) as error:
             detalle = getattr(error, "stderr", None) or str(error)
             with contextlib.suppress(OSError):

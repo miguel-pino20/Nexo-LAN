@@ -17,7 +17,7 @@ from perfil_discord import url_api_configurada
 
 from encuentro import COORDINADOR, Encuentro
 from conector import Buscador, Sala, conectar, nombre_valido
-from puente_juego import PuenteJuego, localizar_juego, prefijo_lutris
+from puente_juego import PuenteJuego, localizar_juego, prefijo_lutris, prefijo_wine, versiones_wine
 from version_juego import identificar_ejecutable
 
 
@@ -47,6 +47,8 @@ class Ventana:
         self.carpetas = prefs.get("carpetas", {})
         if not isinstance(self.carpetas, dict):
             self.carpetas = {}
+        wines = prefs.get("wines", {})
+        self.wines = {k: v for k, v in wines.items() if isinstance(v, str)} if isinstance(wines, dict) else {}
         self.cancelacion = Event()
         self.perfil = None
         self.token_discord = None
@@ -367,22 +369,45 @@ class Ventana:
         ttk.Button(fila, text="Examinar…", command=lambda: self.elegir_carpeta(ventana)).pack(side="right", padx=(8, 0))
         if self.catalogo[self.clave()].get("ejecutables"):
             self.mostrar_version_juego(ventana, panel, self.ruta)
-        juego = self.catalogo[self.clave()]
-        if juego.get("trafico_lan"):
+        clave = self.clave()
+        juego = self.catalogo[clave]
+        if juego.get("trafico_lan") and sys.platform.startswith("linux"):
+            opciones = {"Lutris (inicio manual)": "", **versiones_wine()}
+            guardado = self.wines.get(clave, "")
+            if guardado not in opciones.values():
+                opciones["Wine guardado (no disponible)"] = guardado
+            elegido = next(nombre for nombre, ruta in opciones.items() if ruta == guardado)
+            ttk.Label(panel, text="Versión de Wine o Proton para el modo Online").pack(anchor="w", pady=(8, 4))
+            selector = ttk.Combobox(panel, values=list(opciones), state="readonly")
+            selector.set(elegido)
+            selector.pack(fill="x")
             estado_puente = tk.StringVar(master=ventana)
             comando_lutris = tk.StringVar(master=ventana)
 
             def comprobar_carpeta_online():
                 comando_lutris.set("")
-                boton_lutris.state(["disabled"])
+                boton_lutris.pack_forget()
+                wine = self.wines.get(clave, "")
                 try:
                     ejecutable = localizar_juego(self.ruta.get(), juego["ejecutables"])
+                    if wine:
+                        prefijo_wine(ejecutable, wine)
                 except (OSError, ValueError) as error:
                     estado_puente.set(str(error))
                 else:
-                    comando_lutris.set(prefijo_lutris(ejecutable))
-                    estado_puente.set("Pega el prefijo en Opciones del sistema de Lutris y abre el juego allí.")
-                    boton_lutris.state(["!disabled"])
+                    if wine:
+                        estado_puente.set("Al entrar a una sala Online, el juego se abrirá con la versión seleccionada.")
+                    else:
+                        comando_lutris.set(prefijo_lutris(ejecutable))
+                        estado_puente.set("Pega el prefijo en Opciones del sistema de Lutris y abre el juego allí.")
+                        boton_lutris.pack(anchor="w", pady=(4, 0))
+
+            def cambiar_wine(_):
+                self.wines[clave] = opciones[selector.get()]
+                self.guardar()
+                comprobar_carpeta_online()
+
+            selector.bind("<<ComboboxSelected>>", cambiar_wine)
 
             def copiar_prefijo():
                 self.raiz.clipboard_clear()
@@ -392,7 +417,6 @@ class Ventana:
             ttk.Label(panel, textvariable=estado_puente, wraplength=460, style="Detalle.TLabel").pack(
                 anchor="w", pady=(6, 0))
             boton_lutris = ttk.Button(panel, text="Copiar prefijo de Lutris", command=copiar_prefijo)
-            boton_lutris.pack(anchor="w", pady=(4, 0))
             self.observar_carpeta(ventana, self.ruta, comprobar_carpeta_online)
         ttk.Label(panel, text="Modo de juego").pack(anchor="w", pady=(12, 4))
         modos = ttk.Frame(panel)
@@ -564,7 +588,8 @@ class Ventana:
         try:
             self.preferencias.parent.mkdir(parents=True, exist_ok=True)
             self.preferencias.write_text(json.dumps(dict(juego=self.clave(), modo=self.modo_anterior,
-                                                         modos=self.modos, carpetas=self.carpetas)), encoding="utf8")
+                                                         modos=self.modos, carpetas=self.carpetas,
+                                                         wines=self.wines)), encoding="utf8")
         except OSError as error:
             self.estado.set(str(error))
 
@@ -869,7 +894,7 @@ class Ventana:
                 if encuentro.llena:
                     raise ValueError("La sala está llena.")
                 puente = PuenteJuego(encuentro, perfil, self.juego_cerrado)
-                await puente.abrir(ejecutable)
+                await puente.abrir(ejecutable, self.wines.get(clave, ""))
             except BaseException:
                 if puente:
                     await puente.cerrar()
@@ -883,8 +908,16 @@ class Ventana:
         self.refrescar()
 
     def juego_cerrado(self):
-        if not self.cerrando:
-            self.ejecutar(self.salir)
+        puente = self.puente_juego
+        if self.cerrando or puente is None:
+            return
+
+        async def finalizar():
+            await self.salir()
+            if puente.proceso.returncode:
+                self.estado.set("El juego o el adaptador se cerró con un error. Revisa el registro de Wine.")
+
+        self.ejecutar(finalizar)
 
     async def crear(self):
         juego = self.catalogo[self.clave()]
