@@ -62,8 +62,8 @@ def destinos_trama(trama, origen, puestos, perfil):
 
 
 def localizar_juego(carpeta, ejecutables):
-    if not sys.platform.startswith("linux"):
-        raise ValueError("El puente de juego está disponible en Linux. El transporte por TAP en Windows sigue pendiente.")
+    if sys.platform != "win32" and not sys.platform.startswith("linux"):
+        raise ValueError("El puente de juego está disponible en Linux y Windows.")
     if not carpeta:
         raise ValueError("Selecciona la carpeta del juego antes de abrir una sala online.")
     ruta = Path(carpeta).expanduser().resolve()
@@ -155,9 +155,8 @@ def prefijo_wine(ejecutable, wine):
     if not shutil.which("setpriv"):
         raise ValueError("Para abrir el juego automáticamente se necesita setpriv (util-linux).")
     ruta = Path(wine)
-    if (ruta / "proton").is_file() and os.access(ruta / "proton", os.X_OK):
-        localizar_umu()
-    elif not ruta.is_file() or not os.access(ruta, os.X_OK):
+    binario = ruta / "proton" if ruta.is_dir() else ruta
+    if not binario.is_file() or not os.access(binario, os.X_OK):
         raise ValueError("La versión de Wine o Proton seleccionada ya no está disponible.")
     for carpeta in ejecutable.parents:
         if (carpeta / "system.reg").is_file() and ejecutable.is_relative_to(carpeta / "drive_c"):
@@ -206,6 +205,7 @@ class PuenteJuego:
         self.clave = encuentro.clave_juego
         self.bucle = asyncio.get_running_loop()
         self.canal = None
+        self.windows = None
         self.proceso = None
         self.detalle_cierre = ""
         self.ruta_registro = None
@@ -217,6 +217,14 @@ class PuenteJuego:
         self.instancias_cerradas = {p: deque(maxlen=32) for p in self.puestos if p != self.puesto}
 
     async def abrir(self, ejecutable, wine=""):
+        if sys.platform == "win32":
+            from adaptador_windows import AdaptadorWindows
+
+            self.windows = AdaptadorWindows(self.puesto, self.puestos, self.perfil,
+                                            self.enviar_trama, self.canal_cerrado)
+            await self.windows.abrir(ejecutable)
+            self.encuentro.recibir_juego = self.recibir
+            return
         import fcntl
 
         argumentos_wine = ()
@@ -279,6 +287,9 @@ class PuenteJuego:
         if not trama:
             self.canal_cerrado()
             return
+        self.enviar_trama(trama)
+
+    def enviar_trama(self, trama):
         destinos = destinos_trama(trama, self.puesto, self.puestos, self.perfil)
         if not destinos:
             return
@@ -330,21 +341,31 @@ class PuenteJuego:
             vistos = (vistos << min(-diferencia, 128)) & ((1 << 128) - 1)
         self.recibidas[puesto] = instancia, max(mayor, secuencia), vistos | (1 << max(diferencia, 0))
         try:
-            self.canal.send(trama)
-            if origen == self.encuentro.servidor:
+            if self.windows:
+                escrita = self.windows.escribir(trama)
+            else:
+                escrita = self.canal.send(trama) == len(trama)
+            if escrita and origen == self.encuentro.servidor:
                 self.encuentro.ultimo_relevo = self.bucle.time()
         except BlockingIOError:
             return
         except (ConnectionResetError, BrokenPipeError):
             self.canal_cerrado()
 
-    def canal_cerrado(self):
-        self.bucle.remove_reader(self.canal)
+    def canal_cerrado(self, detalle=""):
+        if detalle:
+            self.detalle_cierre = detalle
+        if self.canal is not None:
+            self.bucle.remove_reader(self.canal)
         self.encuentro.recibir_juego = None
         self.al_cerrar()
 
     async def cerrar(self):
         self.encuentro.recibir_juego = None
+        if self.windows is not None:
+            await self.windows.cerrar()
+            self.windows = None
+            return
         if self.registro_sala is not None:
             self.registro_sala.unlink(missing_ok=True)
             self.registro_sala = None
@@ -371,13 +392,34 @@ def abrir_wine(puesto, original="", ejecutable="", wine="", raw="0"):
         return
 
     with tempfile.TemporaryDirectory(prefix="partida-", dir=estado_nexo()) as carpeta:
+        prefijo = Path(carpeta)
         subprocess.run(("cp", "-a", "--reflink=auto", original + "/.", carpeta),
                        check=True, capture_output=True, text=True)
-        archivo = Path(carpeta) / ejecutable
-        entorno = {**os.environ, "WINEPREFIX": carpeta,
+        archivo = prefijo / ejecutable
+        entorno = {**os.environ, "WINEPREFIX": str(prefijo),
                    "WINEDEBUG": os.environ.get("NEXO_WINEDEBUG", "-all,err+all")}
         proton = Path(wine).is_dir()
-        if proton:
+        proton_lan = proton and raw == "1" and puesto != "A"
+        if proton_lan:
+            # El contenedor de Steam no admite las capacidades heredadas que
+            # necesita el invitado de Most Wanted para sus sockets raw.
+            enlace = prefijo / "pfx"
+            if enlace.is_symlink():
+                enlace.unlink()
+            enlace.symlink_to(".", target_is_directory=True)
+            steam = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "Steam"
+            alternativo = Path.home() / ".steam/root"
+            if not steam.is_dir() and alternativo.is_dir():
+                steam = alternativo
+            entorno.update(STEAM_COMPAT_DATA_PATH=carpeta, STEAM_COMPAT_CLIENT_INSTALL_PATH=str(steam),
+                           STEAM_COMPAT_INSTALL_PATH=str(archivo.parent), SteamAppId="0", SteamGameId="0")
+            binario = str(Path(wine) / "proton")
+            comando = (binario, "waitforexitandrun", str(archivo))
+            servidor = Path(wine) / "files/bin/wineserver"
+            if not servidor.is_file():
+                servidor = Path(wine) / "dist/bin/wineserver"
+            detener = (servidor, "-k")
+        elif proton:
             umu = localizar_umu()
             entorno.update(PROTONPATH=wine, GAMEID="umu-default", WINEARCH="win64",
                            PROTON_VERB="waitforexitandrun", UMU_RUNTIME_UPDATE="0")
@@ -390,13 +432,16 @@ def abrir_wine(puesto, original="", ejecutable="", wine="", raw="0"):
         # contenedor de Proton no necesitan administrar la interfaz. Algunos
         # juegos con Wine nativo sí abren sockets raw dentro de ese espacio.
         sin_capacidades = ("setpriv", "--inh-caps=-all", "--ambient-caps=-all", "--")
+        permite_raw = raw == "1" and (not proton or proton_lan)
         permisos = ("setpriv", "--inh-caps=-all,+net_raw", "--ambient-caps=-all,+net_raw", "--") if (
-            raw == "1" and not proton) else sin_capacidades
+            permite_raw) else sin_capacidades
         ruta = estado_nexo() / f"wine-{archivo.stem}-{puesto}.log"
         with ruta.open("wb", buffering=0) as registro:
             juego = subprocess.Popen((*permisos, *comando), cwd=archivo.parent, env=entorno,
                                      stdout=registro, stderr=subprocess.STDOUT)
             registro.write(f"Nexo-LAN: {archivo.name} iniciado con {wine}.\n".encode())
+            if proton_lan:
+                registro.write(b"Nexo-LAN: Proton directo con sockets raw en la red de la sala.\n")
             try:
                 yield juego
             finally:

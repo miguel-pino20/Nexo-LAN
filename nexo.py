@@ -371,6 +371,9 @@ class Ventana:
             self.mostrar_version_juego(ventana, panel, self.ruta)
         clave = self.clave()
         juego = self.catalogo[clave]
+        if juego.get("trafico_lan") and sys.platform == "win32":
+            ttk.Label(panel, text="Nexo-LAN abrirá el juego de Windows al crear o unirte a una sala Online.",
+                      wraplength=460, style="Detalle.TLabel").pack(anchor="w", pady=(6, 0))
         if juego.get("trafico_lan") and sys.platform.startswith("linux"):
             opciones = {"Lutris (inicio manual)": "", **versiones_wine()}
             guardado = self.wines.get(clave, "")
@@ -896,9 +899,11 @@ class Ventana:
                 puente = PuenteJuego(encuentro, perfil, self.juego_cerrado)
                 await puente.abrir(ejecutable, self.wines.get(clave, ""))
             except BaseException:
-                if puente:
-                    await puente.cerrar()
-                encuentro.cerrar()
+                try:
+                    if puente:
+                        await puente.cerrar()
+                finally:
+                    encuentro.cerrar()
                 raise
             self.puente_juego = puente
         self.encuentro = encuentro
@@ -916,7 +921,7 @@ class Ventana:
             await self.salir()
             if puente.detalle_cierre:
                 self.estado.set(puente.detalle_cierre.splitlines()[0])
-            elif puente.proceso.returncode:
+            elif puente.proceso and puente.proceso.returncode:
                 codigo = puente.proceso.returncode
                 registro = f" Revisa {puente.ruta_registro.name}." if puente.ruta_registro else ""
                 self.estado.set(f"El juego o el adaptador terminó con código {codigo}.{registro}")
@@ -962,9 +967,14 @@ class Ventana:
         self.controles()
 
     async def salir(self):
+        error_puente = None
         if self.puente_juego:
-            await self.puente_juego.cerrar()
-            self.puente_juego = None
+            try:
+                await self.puente_juego.cerrar()
+            except OSError as error:
+                error_puente = str(error)
+            finally:
+                self.puente_juego = None
         if self.encuentro:
             self.encuentro.cerrar()
             self.encuentro = None
@@ -979,7 +989,7 @@ class Ventana:
             await self.sala.cerrar()
             self.sala = None
         self.mostrar_invitacion("")
-        self.estado.set("Saliste de la sala.")
+        self.estado.set(error_puente or "Saliste de la sala.")
 
     def cerrar(self):
         if self.cerrando:

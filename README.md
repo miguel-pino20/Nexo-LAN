@@ -20,7 +20,7 @@ En Linux, usa **Copiar prefijo de Lutris** en **Configuración del juego**. Pega
 
 Entra a la misma sala de **Nexo-LAN Online** en ambos equipos y después pulsa **Jugar** en Lutris. Lutris conserva el runner y el prefijo del juego. Nexo-LAN prepara una red aislada y reenvía los puertos UDP 9999 y 3658 y TCP 9900 por el enlace directo o por Jellymangel de respaldo. Dentro de Most Wanted, usa **Create Server** en el anfitrión y **Join** en el invitado. UMU utiliza el runtime ya instalado durante la sesión. Fuera de una sala, el mismo acceso de Lutris inicia el juego en la red habitual.
 
-Para que Nexo-LAN abra el juego al crear o unirte a la sala, elige una versión instalada en **Versión de Wine o Proton para el modo Online**. El launcher detecta Wine del sistema, los runners de Lutris y los Proton instalados, incluidos GE-Proton y Proton-CachyOS. Guarda la elección y usa esa versión dentro de una copia temporal del prefijo. Proton requiere `umu-run` y un runtime ya preparado. **Lutris (inicio manual)** conserva la opción de abrir el juego desde Lutris.
+Para que Nexo-LAN abra el juego al crear o unirte a la sala, elige una versión instalada en **Versión de Wine o Proton para el modo Online**. El launcher detecta Wine del sistema, los runners de Lutris y los Proton instalados, incluidos GE-Proton y Proton-CachyOS. Guarda la elección y usa esa versión dentro de una copia temporal del prefijo. Con Proton, el anfitrión usa UMU y su runtime instalado. Como invitado, Most Wanted arranca la versión seleccionada de Proton directamente para permitir los sockets raw dentro de la red aislada. **Lutris (inicio manual)** conserva la opción de abrir el juego desde Lutris.
 
 ## Adaptador para juegos con descubrimiento LAN
 
@@ -30,7 +30,9 @@ En Windows 10 y 11, **Nexo-Lan.bat** comprueba si está instalado **Nexo-LAN Jue
 
 Los juegos que requieren este adaptador bloquean **Crear sala** y **Entrar a la sala** en modo Online hasta que la comprobación pase. El botón **Preparar adaptador** abre el instalador de Windows o una terminal en Linux. En Linux, el asistente usa el gestor disponible de Fedora, CachyOS/Arch, Ubuntu/Debian u openSUSE para instalar solo las utilidades que falten y carga `tun` si hace falta. Si el kernel o la política del sistema impiden crear la red aislada, la prueba muestra el error.
 
-El adaptador se puede reutilizar con otros juegos. Cada integración puede definir los puertos en `trafico_lan` de `juegos.json`. El puente de Most Wanted en Windows todavía está pendiente.
+En Windows, para probar Most Wanted Online, selecciona la carpeta de `speed.exe` y cierra el juego antes de crear o unirte a una sala. Acepta el permiso de administrador para que el auxiliar prepare **Nexo-LAN Juegos**. Nexo-LAN abre `speed.exe` con los permisos del usuario. El anfitrión usa una configuración temporal de `server.cfg`. Al finalizar la sala, el auxiliar retira la dirección y las reglas de red temporales y el launcher restaura el archivo.
+
+El adaptador se puede reutilizar con otros juegos. Cada integración puede definir sus puertos en `trafico_lan` de `juegos.json`. La conexión y el arranque sobre TAP-Windows6 requieren una prueba en Windows.
 
 ## Warcraft III y The Frozen Throne
 
