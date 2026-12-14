@@ -914,8 +914,12 @@ class Ventana:
 
         async def finalizar():
             await self.salir()
-            if puente.proceso.returncode:
-                self.estado.set("El juego o el adaptador se cerró con un error. Revisa el registro de Wine.")
+            if puente.detalle_cierre:
+                self.estado.set(puente.detalle_cierre.splitlines()[0])
+            elif puente.proceso.returncode:
+                codigo = puente.proceso.returncode
+                registro = f" Revisa {puente.ruta_registro.name}." if puente.ruta_registro else ""
+                self.estado.set(f"El juego o el adaptador terminó con código {codigo}.{registro}")
 
         self.ejecutar(finalizar)
 

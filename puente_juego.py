@@ -28,6 +28,7 @@ RED = bytes((10, 79, 4))
 DIFUSION = b"\xff" * 6
 MTU = 1200
 INTERFAZ = "nexo-juego"
+ERROR_ADAPTADOR = b"NEXO-ERROR "
 
 
 def ip(puesto):
@@ -206,6 +207,8 @@ class PuenteJuego:
         self.bucle = asyncio.get_running_loop()
         self.canal = None
         self.proceso = None
+        self.detalle_cierre = ""
+        self.ruta_registro = None
         self.registro_sala = None
         self.bloqueo_sala = None
         self.instancia = secrets.token_bytes(8)
@@ -219,7 +222,9 @@ class PuenteJuego:
         argumentos_wine = ()
         if wine:
             original = prefijo_wine(ejecutable, wine)
-            argumentos_wine = (str(original), str(ejecutable.relative_to(original)), wine)
+            raw = "1" if self.perfil.get("raw_wine") else "0"
+            argumentos_wine = (str(original), str(ejecutable.relative_to(original)), wine, raw)
+            self.ruta_registro = estado_nexo() / f"wine-{ejecutable.stem}-{self.puesto}.log"
         registro = archivo_sala(ejecutable)
         registro.parent.mkdir(parents=True, exist_ok=True)
         self.bloqueo_sala = registro.with_suffix(".lock").open("a")
@@ -240,9 +245,14 @@ class PuenteJuego:
                 pass_fds=(hijo.fileno(),), stdout=asyncio.subprocess.DEVNULL)
         finally:
             hijo.close()
-        respuesta = await asyncio.wait_for(self.bucle.sock_recv(padre, 2048), 60)
+        try:
+            respuesta = await asyncio.wait_for(self.bucle.sock_recv(padre, 2048), 60)
+        except ConnectionResetError as error:
+            registro = f" Revisa {self.ruta_registro}." if self.ruta_registro else ""
+            raise OSError(f"El adaptador se cerró antes de quedar listo.{registro}") from error
         if respuesta != b"LISTO":
-            raise OSError(respuesta.decode("utf-8", errors="replace") or "No se pudo abrir la red del juego.")
+            detalle = respuesta.removeprefix(ERROR_ADAPTADOR).decode("utf-8", errors="replace")
+            raise OSError(detalle or "No se pudo abrir la red del juego.")
         pid = self.proceso.pid
         datos = {"pid": pid, "red": datos_red(pid), "puesto": self.puesto}
         with tempfile.NamedTemporaryFile(mode="w", dir=registro.parent, delete=False) as archivo:
@@ -258,13 +268,16 @@ class PuenteJuego:
 
     def enviar(self):
         try:
-            trama = self.canal.recv(MTU + 14)
+            trama = self.canal.recv(2048)
         except BlockingIOError:
             return
+        except ConnectionResetError:
+            trama = b""
+        if trama.startswith(ERROR_ADAPTADOR):
+            self.detalle_cierre = trama[len(ERROR_ADAPTADOR):].decode("utf-8", errors="replace").strip()
+            trama = b""
         if not trama:
-            self.bucle.remove_reader(self.canal)
-            self.encuentro.recibir_juego = None
-            self.al_cerrar()
+            self.canal_cerrado()
             return
         destinos = destinos_trama(trama, self.puesto, self.puestos, self.perfil)
         if not destinos:
@@ -316,10 +329,19 @@ class PuenteJuego:
         if diferencia < 0:
             vistos = (vistos << min(-diferencia, 128)) & ((1 << 128) - 1)
         self.recibidas[puesto] = instancia, max(mayor, secuencia), vistos | (1 << max(diferencia, 0))
-        with contextlib.suppress(BlockingIOError, BrokenPipeError):
+        try:
             self.canal.send(trama)
             if origen == self.encuentro.servidor:
                 self.encuentro.ultimo_relevo = self.bucle.time()
+        except BlockingIOError:
+            return
+        except (ConnectionResetError, BrokenPipeError):
+            self.canal_cerrado()
+
+    def canal_cerrado(self):
+        self.bucle.remove_reader(self.canal)
+        self.encuentro.recibir_juego = None
+        self.al_cerrar()
 
     async def cerrar(self):
         self.encuentro.recibir_juego = None
@@ -343,7 +365,7 @@ class PuenteJuego:
 
 
 @contextlib.contextmanager
-def abrir_wine(puesto, original="", ejecutable="", wine=""):
+def abrir_wine(puesto, original="", ejecutable="", wine="", raw="0"):
     if not wine:
         yield None
         return
@@ -354,7 +376,8 @@ def abrir_wine(puesto, original="", ejecutable="", wine=""):
         archivo = Path(carpeta) / ejecutable
         entorno = {**os.environ, "WINEPREFIX": carpeta,
                    "WINEDEBUG": os.environ.get("NEXO_WINEDEBUG", "-all,err+all")}
-        if Path(wine).is_dir():
+        proton = Path(wine).is_dir()
+        if proton:
             umu = localizar_umu()
             entorno.update(PROTONPATH=wine, GAMEID="umu-default", WINEARCH="win64",
                            PROTON_VERB="waitforexitandrun", UMU_RUNTIME_UPDATE="0")
@@ -364,11 +387,14 @@ def abrir_wine(puesto, original="", ejecutable="", wine=""):
             comando = (wine, "explorer", f"/desktop=Nexo-LAN-{puesto},960x540", archivo.name)
             detener = (Path(wine).with_name("wineserver"), "-k")
         # El adaptador conserva sus permisos en el espacio de red. Wine y el
-        # contenedor de Proton deben arrancar con las credenciales del usuario.
+        # contenedor de Proton no necesitan administrar la interfaz. Algunos
+        # juegos con Wine nativo sí abren sockets raw dentro de ese espacio.
         sin_capacidades = ("setpriv", "--inh-caps=-all", "--ambient-caps=-all", "--")
+        permisos = ("setpriv", "--inh-caps=-all,+net_raw", "--ambient-caps=-all,+net_raw", "--") if (
+            raw == "1" and not proton) else sin_capacidades
         ruta = estado_nexo() / f"wine-{archivo.stem}-{puesto}.log"
         with ruta.open("wb", buffering=0) as registro:
-            juego = subprocess.Popen((*sin_capacidades, *comando), cwd=archivo.parent, env=entorno,
+            juego = subprocess.Popen((*permisos, *comando), cwd=archivo.parent, env=entorno,
                                      stdout=registro, stderr=subprocess.STDOUT)
             registro.write(f"Nexo-LAN: {archivo.name} iniciado con {wine}.\n".encode())
             try:
@@ -409,6 +435,8 @@ def ejecutar_adaptador(canal, puesto, puestos, *argumentos_wine):
                             canal.send(tap.read(MTU + 14))
                     except BlockingIOError:
                         continue
+                    except (ConnectionResetError, BrokenPipeError):
+                        return
             return juego.returncode
 
 
@@ -426,5 +454,5 @@ if __name__ == "__main__":
         except (OSError, subprocess.SubprocessError, ValueError) as error:
             detalle = getattr(error, "stderr", None) or str(error)
             with contextlib.suppress(OSError):
-                canal.send(detalle.encode()[:2048])
+                canal.send((ERROR_ADAPTADOR + detalle.encode())[:2048])
             sys.exit(1)
