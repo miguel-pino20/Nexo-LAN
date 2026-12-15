@@ -54,6 +54,8 @@ El anfitrión crea una sala de tres puestos y comparte su código `n2/ssss_tap/�
 
 El coordinador público de Nexo-LAN en Jellymangel admite las salas `ssss_tap`. Para usar un coordinador propio en red local, ejecuta `python3 coordinador_nexo.py` en un equipo accesible por TCP y UDP en el puerto 47603. En cada cliente establece `NEXO_SSSS_TAP_HOST` con la dirección de ese equipo antes de abrir Nexo-LAN. El ajuste del coordinador se aplica únicamente a esta prueba.
 
+Para comparar la latencia del enlace directo con la del reenvío, inicia ambos launchers con `NEXO_SSSS_TAP_RUTA=relevo` y crea una sala TAP nueva. Las sondas siguen midiendo si hay conexión directa, pero los paquetes del juego pasan por el coordinador de la sala. Sin esa variable, Nexo-LAN vuelve a preferir el enlace directo.
+
 ## Discord de Nexo-LAN
 
 Todos los juegos comparten la sesión indicada por **Vincular Discord** en la cabecera. La API predeterminada es `https://jellymangel.ddns.net/nexo`. Se puede indicar otra mediante `NEXO_API_URL`. Usa una instancia con aplicación de Discord, sesiones, base de datos y directorio propios. El Auxiliar-SSSS independiente mantiene su propia configuración.

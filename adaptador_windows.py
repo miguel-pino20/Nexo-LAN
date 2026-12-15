@@ -272,6 +272,7 @@ def transportar_tap(canal, lector, handle, puesto, puestos, fisica):
 
 def ejecutar_auxiliar(puerto, token):
     with socket.create_connection(("127.0.0.1", puerto), timeout=10) as canal, canal.makefile("rb") as lector:
+        canal.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         canal.sendall(mensaje(token.encode("ascii")))
         configuracion = json.loads(leer_bloque(lector))
         puesto, puestos, perfil = configuracion["puesto"], configuracion["puestos"], configuracion["perfil"]
