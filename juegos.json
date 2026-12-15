@@ -26,7 +26,7 @@
     "max_jugadores": 4,
     "adaptador_online": true,
     "solo_online": true,
-    "trafico_lan": {"difusion_udp": [47584], "tcp": [47584], "udp": [47584]},
+    "trafico_lan": {"difusion_udp": [47584], "tcp": [47584], "udp": [47584], "relevo": false},
     "ejecutables": ["SSSS.exe"]
   },
   "warcraft3": {

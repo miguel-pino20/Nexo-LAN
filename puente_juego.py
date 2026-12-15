@@ -205,8 +205,7 @@ class PuenteJuego:
         self.puesto = encuentro.puesto
         self.puestos = PUESTOS[:encuentro.cupo]
         self.clave = encuentro.clave_juego
-        self.solo_relevo = (encuentro.juego == "ssss_tap" and encuentro.invitacion.startswith("n2/")
-                            and os.environ.get("NEXO_SSSS_TAP_RUTA") == "relevo")
+        self.permite_relevo = perfil.get("relevo", True)
         self.bucle = asyncio.get_running_loop()
         self.canal = None
         self.windows = None
@@ -348,13 +347,15 @@ class PuenteJuego:
             if not rutas:
                 continue
             ruta = max(rutas, key=lambda p: self.encuentro.vistos.get(p, 0), default=None)
-            if not self.solo_relevo and ruta is not None and ahora - self.encuentro.vistos.get(ruta, 0) < 5:
+            if ruta is not None and ahora - self.encuentro.vistos.get(ruta, 0) < 5:
                 self.encuentro.udp.sendto(paquete, ruta)
-            elif self.encuentro.invitacion.startswith("n2/"):
+            elif self.permite_relevo and self.encuentro.invitacion.startswith("n2/"):
                 cabecera = MARCA_RELEVO + self.encuentro.codigo.encode() + puesto.encode()
                 self.encuentro.udp.sendto(cabecera + paquete, self.encuentro.servidor)
 
     def recibir(self, paquete, origen):
+        if origen == self.encuentro.servidor and not self.permite_relevo:
+            return
         inicio = len(MARCA) + 16
         if not paquete.startswith(MARCA) or not inicio + 34 + 17 <= len(paquete) <= inicio + MTU + 31:
             return

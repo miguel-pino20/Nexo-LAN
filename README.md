@@ -50,11 +50,11 @@ En **Configuración del juego**, usa **Examinar…** para elegir la carpeta que 
 
 Selecciona **TAP** en la barra lateral o pulsa **Configurar TAP** en la configuración de SSSS. Elige la carpeta que contiene `SSSS.exe` y `steam_settings`. Prepara el adaptador de Nexo-LAN. En Linux, elige el Wine o Proton instalado o configura el prefijo de Lutris desde el panel. En Windows, Nexo-LAN abre el ejecutable al entrar a la sala. Cierra otras sesiones de SSSS antes de iniciar la prueba.
 
-El anfitrión crea una sala de tres puestos y comparte su código `n2/ssss_tap/…`. Tras conectar A y B, crea y busca la sala dentro de SSSS. Jueguen primero solos, luego con C conectado al launcher y fuera de la sala del juego, y por último con C de espectador. Repitan A–B en cada etapa y anoten si el indicador de Nexo-LAN muestra enlaces directos o tráfico reenviado por Jellymangel. Los cambios temporales en `steam_settings` se restauran al cerrar la sesión.
+El anfitrión crea una sala de tres puestos y comparte su código `n2/ssss_tap/…`. Tras conectar A y B, crea y busca la sala dentro de SSSS. Jueguen primero solos, luego con C conectado al launcher y fuera de la sala del juego, y por último con C de espectador. Repitan A–B en cada etapa y anoten si el indicador de Nexo-LAN muestra enlaces directos. Los cambios temporales en `steam_settings` se restauran al cerrar la sesión.
 
 El coordinador público de Nexo-LAN en Jellymangel admite las salas `ssss_tap`. Para usar un coordinador propio en red local, ejecuta `python3 coordinador_nexo.py` en un equipo accesible por TCP y UDP en el puerto 47603. En cada cliente establece `NEXO_SSSS_TAP_HOST` con la dirección de ese equipo antes de abrir Nexo-LAN. El ajuste del coordinador se aplica únicamente a esta prueba.
 
-Para comparar la latencia del enlace directo con la del reenvío, inicia ambos launchers con `NEXO_SSSS_TAP_RUTA=relevo` y crea una sala TAP nueva. Las sondas siguen midiendo si hay conexión directa, pero los paquetes del juego pasan por el coordinador de la sala. Sin esa variable, Nexo-LAN vuelve a preferir el enlace directo.
+Jellymangel intercambia las direcciones de la sala TAP. El tráfico de Saint Seiya solo viaja entre los jugadores por UDP directo. Si aparece **0 pares con UDP directo**, la partida aún no tiene un enlace para enviar tráfico.
 
 ## Discord de Nexo-LAN
 

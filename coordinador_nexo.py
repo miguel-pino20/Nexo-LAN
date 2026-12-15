@@ -19,7 +19,11 @@ class Coordinador(asyncio.DatagramProtocol):
         self.salas = {}
         self.capacidades = {}
         self.publicas = {}
-        self.juegos_relevo = {j for j, v in catalogo.items() if isinstance(v, dict) and v.get("trafico_lan")}
+        self.juegos_relevo = {
+            juego for juego, datos in catalogo.items()
+            if isinstance(datos, dict) and datos.get("trafico_lan")
+            and datos["trafico_lan"].get("relevo", True)
+        }
         self.relevos = {}
 
     def connection_made(self, transporte):
