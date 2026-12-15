@@ -415,6 +415,37 @@ class AdaptadorWindows:
             raise OSError("El adaptador de Windows se cerró al arrancar el juego.")
         self.tarea_juego = asyncio.create_task(self.vigilar_juego())
 
+    async def esperar_ventana(self):
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32")
+        callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        user32.EnumWindows.argtypes = (callback, wintypes.LPARAM)
+        user32.IsWindowVisible.argtypes = (wintypes.HWND,)
+        user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+        encontrada = False
+
+        @callback
+        def comprobar(ventana, _):
+            nonlocal encontrada
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(ventana, ctypes.byref(pid))
+            if pid.value == self.juego.pid and user32.IsWindowVisible(ventana):
+                encontrada = True
+            return not encontrada
+
+        bucle = asyncio.get_running_loop()
+        limite = bucle.time() + 90
+        while self.juego.returncode is None and bucle.time() < limite:
+            user32.EnumWindows(comprobar, 0)
+            if encontrada:
+                return True
+            await asyncio.sleep(0.4)
+        if self.juego.returncode is not None:
+            raise OSError("El juego se cerró antes de mostrar su ventana.")
+        return False
+
     async def leer(self, lector):
         try:
             while True:
@@ -447,6 +478,10 @@ class AdaptadorWindows:
     async def cerrar(self):
         self.cerrando = True
         try:
+            if self.juego is not None and self.juego.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    self.juego.terminate()
+                await self.juego.wait()
             if self.escritor and self.tarea and not self.cerrado.is_set():
                 with contextlib.suppress(OSError, TimeoutError, asyncio.TimeoutError):
                     self.escritor.write(mensaje(SALIR))

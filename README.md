@@ -22,6 +22,8 @@ Entra a la misma sala de **Nexo-LAN Online** en ambos equipos y después pulsa *
 
 Para que Nexo-LAN abra el juego al crear o unirte a la sala, elige una versión instalada en **Versión de Wine o Proton para el modo Online**. El launcher detecta Wine del sistema, los runners de Lutris y los Proton instalados, incluidos GE-Proton y Proton-CachyOS. Guarda la elección y usa esa versión dentro de una copia temporal del prefijo. Con Proton, el anfitrión usa UMU y su runtime instalado. Como invitado, Most Wanted arranca la versión seleccionada de Proton directamente para permitir los sockets raw dentro de la red aislada. **Lutris (inicio manual)** conserva la opción de abrir el juego desde Lutris.
 
+El aviso **Abriendo juego…** se mantiene hasta que Nexo-LAN detecta la ventana del juego. En Linux, la detección de ventanas de Wine o Proton usa `wmctrl` en X11/XWayland. Si la ventana no se puede confirmar, el launcher muestra ese estado.
+
 ## Adaptador para juegos con descubrimiento LAN
 
 En Fedora, `python3 adaptador_lan.py --comprobar` crea un TAP temporal en una red aislada y comprueba que un broadcast UDP llega al adaptador. Utiliza el controlador TUN/TAP incluido en Linux.
@@ -43,6 +45,14 @@ Selecciona una vez la carpeta común que contiene `war3.exe`. Nexo-LAN lee la ve
 Mantén **Auxiliar-SSSS** junto a **Nexo-LAN** o define `NEXO_SSSS_DIR` con la ruta del auxiliar. Al elegir **Saint Seiya Soldiers’ Soul**, Nexo-LAN abre el auxiliar en segundo plano y usa el perfil de la cabecera. El directorio en línea pertenece a Nexo-LAN. Las invitaciones empiezan por `nexo/` y se comparten con otros usuarios del launcher. Se pueden crear salas de dos a cuatro jugadores y elegir si se publican.
 
 En **Configuración del juego**, usa **Examinar…** para elegir la carpeta que contiene `SSSS.exe`. El mismo panel permite seleccionar el modo, preparar la red local, descargar la partida base, aplicar monedas y restaurar la configuración de sala. Nexo-LAN prepara la carpeta al seleccionarla, al abrir la configuración o, si hace falta, al iniciar una sala. Al cerrar Nexo-LAN, el launcher espera a que el auxiliar termine su sesión.
+
+### SSSS con TAP experimental
+
+Selecciona **TAP** en la barra lateral o pulsa **Configurar TAP** en la configuración de SSSS. Elige la carpeta que contiene `SSSS.exe` y `steam_settings`. Prepara el adaptador de Nexo-LAN. En Linux, elige el Wine o Proton instalado o configura el prefijo de Lutris desde el panel. En Windows, Nexo-LAN abre el ejecutable al entrar a la sala. Cierra otras sesiones de SSSS antes de iniciar la prueba.
+
+El anfitrión crea una sala de tres puestos y comparte su código `n2/ssss_tap/…`. Tras conectar A y B, crea y busca la sala dentro de SSSS. Jueguen primero solos, luego con C conectado al launcher y fuera de la sala del juego, y por último con C de espectador. Repitan A–B en cada etapa y anoten si el indicador de Nexo-LAN muestra enlaces directos o tráfico reenviado por Jellymangel. Los cambios temporales en `steam_settings` se restauran al cerrar la sesión.
+
+El coordinador público de Nexo-LAN en Jellymangel admite las salas `ssss_tap`. Para usar un coordinador propio en red local, ejecuta `python3 coordinador_nexo.py` en un equipo accesible por TCP y UDP en el puerto 47603. En cada cliente establece `NEXO_SSSS_TAP_HOST` con la dirección de ese equipo antes de abrir Nexo-LAN. El ajuste del coordinador se aplica únicamente a esta prueba.
 
 ## Discord de Nexo-LAN
 

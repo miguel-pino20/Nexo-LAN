@@ -21,6 +21,14 @@
     "max_jugadores": 4,
     "ejecutables": ["SSSS.exe"]
   },
+  "ssss_tap": {
+    "nombre": "Saint Seiya Soldiers’ Soul · TAP experimental",
+    "max_jugadores": 4,
+    "adaptador_online": true,
+    "solo_online": true,
+    "trafico_lan": {"difusion_udp": [47584], "tcp": [47584], "udp": [47584]},
+    "ejecutables": ["SSSS.exe"]
+  },
   "warcraft3": {
     "nombre": "Warcraft III: Reign of Chaos",
     "max_jugadores": 12,

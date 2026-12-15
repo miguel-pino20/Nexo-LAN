@@ -12,6 +12,7 @@ import secrets
 import select
 import shlex
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -20,6 +21,7 @@ import tempfile
 
 from adaptador_lan import abrir_tap_linux, ejecutar_ip
 from encuentro import MARCA_RELEVO
+from ssss_tap import preparar_ssss
 
 
 MARCA = b"NEXO-LAN3"
@@ -161,7 +163,7 @@ def prefijo_wine(ejecutable, wine):
     for carpeta in ejecutable.parents:
         if (carpeta / "system.reg").is_file() and ejecutable.is_relative_to(carpeta / "drive_c"):
             return carpeta
-    raise ValueError("Selecciona speed.exe dentro de una instalación de Wine o Proton.")
+    raise ValueError("Selecciona el ejecutable dentro de una instalación de Wine o Proton.")
 
 
 def datos_red(pid):
@@ -211,12 +213,16 @@ class PuenteJuego:
         self.ruta_registro = None
         self.registro_sala = None
         self.bloqueo_sala = None
+        self.ajustes_juego = contextlib.ExitStack()
         self.instancia = secrets.token_bytes(8)
         self.secuencia = 0
         self.recibidas = {}
         self.instancias_cerradas = {p: deque(maxlen=32) for p in self.puestos if p != self.puesto}
 
     async def abrir(self, ejecutable, wine=""):
+        if self.encuentro.juego == "ssss_tap":
+            destinos = [socket.inet_ntoa(ip(p)) for p in self.puestos if p != self.puesto]
+            self.ajustes_juego.enter_context(preparar_ssss(ejecutable, destinos))
         if sys.platform == "win32":
             from adaptador_windows import AdaptadorWindows
 
@@ -249,7 +255,7 @@ class PuenteJuego:
             self.proceso = await asyncio.create_subprocess_exec(
                 "unshare", "--map-current-user", "--keep-caps", "--net",
                 sys.executable, "-B", str(Path(__file__).resolve()),
-                str(hijo.fileno()), self.puesto, self.puestos, *argumentos_wine,
+                str(hijo.fileno()), self.puesto, self.puestos, self.encuentro.juego, *argumentos_wine,
                 pass_fds=(hijo.fileno(),), stdout=asyncio.subprocess.DEVNULL)
         finally:
             hijo.close()
@@ -273,6 +279,44 @@ class PuenteJuego:
         self.registro_sala = registro
         self.encuentro.recibir_juego = self.recibir
         self.bucle.add_reader(padre, self.enviar)
+
+    async def esperar_ventana(self, ejecutable):
+        if self.windows:
+            return await self.windows.esperar_ventana()
+        wmctrl = shutil.which("wmctrl")
+        if not wmctrl or not os.environ.get("DISPLAY"):
+            return False
+        red = datos_red(self.proceso.pid)["net"]
+        nombre = ejecutable.name.casefold()
+        limite = self.bucle.time() + 90
+        while self.proceso.returncode is None and self.bucle.time() < limite:
+            consulta = await asyncio.create_subprocess_exec(
+                wmctrl, "-lp", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            salida, _ = await consulta.communicate()
+            if consulta.returncode:
+                return False
+            for linea in salida.decode(errors="replace").splitlines():
+                campos = linea.split(maxsplit=4)
+                if len(campos) != 5:
+                    continue
+                try:
+                    proceso = Path("/proc") / str(int(campos[2]))
+                    if os.readlink(proceso / "ns/net") != red:
+                        continue
+                    if (proceso / "comm").read_text().strip().casefold() == nombre:
+                        return True
+                    if campos[4].startswith(f"Nexo-LAN-{self.puesto}"):
+                        for candidato in Path("/proc").glob("[0-9]*/comm"):
+                            with contextlib.suppress(OSError):
+                                if (candidato.read_text().strip().casefold() == nombre
+                                        and os.readlink(candidato.parent / "ns/net") == red):
+                                    return True
+                except (OSError, ValueError):
+                    continue
+            await asyncio.sleep(0.4)
+        if self.proceso.returncode is not None or self.detalle_cierre:
+            raise OSError(self.detalle_cierre or "El juego se cerró antes de mostrar su ventana.")
+        return False
 
     def enviar(self):
         try:
@@ -361,6 +405,12 @@ class PuenteJuego:
         self.al_cerrar()
 
     async def cerrar(self):
+        try:
+            await self.cerrar_adaptador()
+        finally:
+            self.ajustes_juego.close()
+
+    async def cerrar_adaptador(self):
         self.encuentro.recibir_juego = None
         if self.windows is not None:
             await self.windows.cerrar()
@@ -400,6 +450,12 @@ def abrir_wine(puesto, original="", ejecutable="", wine="", raw="0"):
                    "WINEDEBUG": os.environ.get("NEXO_WINEDEBUG", "-all,err+all")}
         proton = Path(wine).is_dir()
         proton_lan = proton and raw == "1" and puesto != "A"
+        if proton:
+            servidor = Path(wine) / "files/bin/wineserver"
+            if not servidor.is_file():
+                servidor = Path(wine) / "dist/bin/wineserver"
+        else:
+            servidor = Path(wine).with_name("wineserver")
         if proton_lan:
             # El contenedor de Steam no admite las capacidades heredadas que
             # necesita el invitado de Most Wanted para sus sockets raw.
@@ -415,19 +471,13 @@ def abrir_wine(puesto, original="", ejecutable="", wine="", raw="0"):
                            STEAM_COMPAT_INSTALL_PATH=str(archivo.parent), SteamAppId="0", SteamGameId="0")
             binario = str(Path(wine) / "proton")
             comando = (binario, "waitforexitandrun", str(archivo))
-            servidor = Path(wine) / "files/bin/wineserver"
-            if not servidor.is_file():
-                servidor = Path(wine) / "dist/bin/wineserver"
-            detener = (servidor, "-k")
         elif proton:
             umu = localizar_umu()
             entorno.update(PROTONPATH=wine, GAMEID="umu-default", WINEARCH="win64",
                            PROTON_VERB="waitforexitandrun", UMU_RUNTIME_UPDATE="0")
             comando = (umu, str(archivo))
-            detener = (umu, "wineboot", "-k")
         else:
             comando = (wine, "explorer", f"/desktop=Nexo-LAN-{puesto},960x540", archivo.name)
-            detener = (Path(wine).with_name("wineserver"), "-k")
         # El adaptador conserva sus permisos en el espacio de red. Wine y el
         # contenedor de Proton no necesitan administrar la interfaz. Algunos
         # juegos con Wine nativo sí abren sockets raw dentro de ese espacio.
@@ -438,29 +488,37 @@ def abrir_wine(puesto, original="", ejecutable="", wine="", raw="0"):
         ruta = estado_nexo() / f"wine-{archivo.stem}-{puesto}.log"
         with ruta.open("wb", buffering=0) as registro:
             juego = subprocess.Popen((*permisos, *comando), cwd=archivo.parent, env=entorno,
-                                     stdout=registro, stderr=subprocess.STDOUT)
+                                     stdout=registro, stderr=subprocess.STDOUT, start_new_session=True)
             registro.write(f"Nexo-LAN: {archivo.name} iniciado con {wine}.\n".encode())
             if proton_lan:
                 registro.write(b"Nexo-LAN: Proton directo con sockets raw en la red de la sala.\n")
             try:
                 yield juego
             finally:
-                with contextlib.suppress(OSError, subprocess.SubprocessError):
-                    subprocess.run((*sin_capacidades, *detener), env={**entorno, "PROTON_VERB": "runinprefix"},
-                                   timeout=3, check=False,
-                                   stdout=registro, stderr=subprocess.STDOUT)
+                # Finaliza el wineserver del prefijo temporal antes de borrarlo.
+                # Abrir otro UMU puede quedar bloqueado por el lanzador activo.
+                for opcion in ("-k", "-w"):
+                    with contextlib.suppress(OSError, subprocess.SubprocessError):
+                        subprocess.run((*sin_capacidades, servidor, opcion), env=entorno,
+                                       timeout=2, check=False, stdout=registro, stderr=subprocess.STDOUT)
                 try:
-                    codigo = juego.wait(timeout=3)
+                    codigo = juego.wait(timeout=2)
                 except subprocess.TimeoutExpired:
-                    juego.kill()
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(juego.pid, signal.SIGKILL)
                     codigo = juego.wait()
                 registro.write(f"\nNexo-LAN: Wine terminó con código {codigo}.\n".encode())
 
 
-def ejecutar_adaptador(canal, puesto, puestos, *argumentos_wine):
+def ejecutar_adaptador(canal, puesto, puestos, juego_id, *argumentos_wine):
     ejecutar_ip("link", "set", "lo", "up")
     direccion = socket.inet_ntoa(ip(puesto)) + "/24"
     with abrir_tap_linux(INTERFAZ, direccion, mac(puesto), MTU) as tap:
+        if juego_id == "ssss_tap":
+            # WinINet consulta la puerta de enlace al entrar a Batalla Online.
+            # La IP reservada presenta esa ruta a Wine dentro de la LAN aislada.
+            puerta = socket.inet_ntoa(RED + bytes((254,)))
+            ejecutar_ip("route", "replace", "default", "via", puerta, "dev", INTERFAZ)
         for rival in puestos.replace(puesto, ""):
             ejecutar_ip("neigh", "replace", socket.inet_ntoa(ip(rival)), "lladdr", mac(rival).hex(":"),
                          "nud", "permanent", "dev", INTERFAZ)

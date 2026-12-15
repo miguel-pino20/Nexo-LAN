@@ -15,7 +15,7 @@ from threading import Event
 from discord_cliente import archivo_sesion, recuperar_sesion, guardar_sesion, vincular_discord, descargar_avatar
 from perfil_discord import url_api_configurada
 
-from encuentro import COORDINADOR, Encuentro
+from encuentro import COORDINADOR, Encuentro, coordinador_tap
 from conector import Buscador, Sala, conectar, nombre_valido
 from puente_juego import PuenteJuego, localizar_juego, prefijo_lutris, prefijo_wine, versiones_wine
 from version_juego import identificar_ejecutable
@@ -424,7 +424,10 @@ class Ventana:
         ttk.Label(panel, text="Modo de juego").pack(anchor="w", pady=(12, 4))
         modos = ttk.Frame(panel)
         modos.pack(fill="x")
-        for valor, titulo in (("online", "Nexo-LAN Online"), ("lan", "Red local")):
+        opciones_modo = (("online", "Nexo-LAN Online"),)
+        if not juego.get("solo_online"):
+            opciones_modo += (("lan", "Red local"),)
+        for valor, titulo in opciones_modo:
             ttk.Radiobutton(modos, text=titulo, value=valor, variable=self.modo,
                             command=self.cambiar_modo).pack(side="left", padx=(0, 12))
         ttk.Label(panel, text="Nombre del jugador").pack(anchor="w", pady=(12, 4))
@@ -525,6 +528,19 @@ class Ventana:
             radio.pack(side="left", padx=(0, 12))
             radios.append(radio)
 
+        def configurar_tap():
+            if self.botones_juego["ssss_tap"].instate(["disabled"]):
+                return
+            if carpeta.get() and not self.carpetas.get("ssss_tap"):
+                self.carpetas["ssss_tap"] = carpeta.get()
+            ventana.destroy()
+            self.seleccionar("ssss_tap")
+            self.abrir_configuracion()
+
+        titulo_tap = "Configurar TAP · Wine o Proton" if sys.platform.startswith("linux") else "Configurar TAP"
+        boton_tap = ttk.Button(panel, text=titulo_tap, command=configurar_tap)
+        boton_tap.pack(anchor="w", pady=(8, 0))
+
         ttk.Separator(panel).pack(fill="x", pady=12)
         botones = {}
         for accion, titulo in (
@@ -549,6 +565,8 @@ class Ventana:
             online = datos.get("online", True)
             modo.set("online" if online else "lan")
             editable = datos.get("ajustes_editables")
+            tap_bloqueado = self.botones_juego["ssss_tap"].instate(["disabled"])
+            boton_tap.state(["disabled" if tap_bloqueado else "!disabled"])
             for control in (selector, *radios):
                 control.state(["!disabled" if editable else "disabled"])
             acciones = datos.get("acciones_configuracion", {})
@@ -600,7 +618,7 @@ class Ventana:
         clave = self.clave()
         juego = self.catalogo[clave]
         modo = self.modos.get(clave, self.modo_anterior)
-        self.modo.set("lan" if modo == "lan" else "online")
+        self.modo.set("lan" if modo == "lan" and not juego.get("solo_online") else "online")
         self.portada.seleccionar(clave, juego["nombre"])
         clave_carpeta = juego.get("carpeta_compartida", clave)
         self.ruta.set(self.carpetas.get(clave_carpeta, ""))
@@ -826,7 +844,8 @@ class Ventana:
             await asyncio.sleep(4)
 
     async def leer_directorio(self, clave):
-        lector, escritor = await asyncio.open_connection(COORDINADOR[0], 47603, limit=131072)
+        host = coordinador_tap() if clave == "ssss_tap" else COORDINADOR[0]
+        lector, escritor = await asyncio.open_connection(host, 47603, limit=131072)
         try:
             escritor.write(clave.encode() + b"\n")
             return json.loads(await lector.readline())
@@ -873,10 +892,6 @@ class Ventana:
     async def usar_codigo(self):
         await self.abrir_encuentro(False)
 
-    def estado_encuentro(self, mensaje):
-        self.estado.set(mensaje)
-        self.refrescar()
-
     async def abrir_encuentro(self, anfitrion):
         clave = self.clave()
         juego = self.catalogo[clave]
@@ -884,20 +899,47 @@ class Ventana:
         ejecutable = localizar_juego(self.ruta.get(), juego["ejecutables"]) if perfil else None
         if self.requiere_adaptador(online=True) and not await self.comprobar_adaptador():
             raise ValueError("Prepara el adaptador de Nexo-LAN antes de crear o unirte a una sala online.")
+        abriendo_juego = False
+        ultimo_estado = ""
+        ventana_sin_confirmar = False
+
+        def estado_encuentro(mensaje):
+            nonlocal ultimo_estado
+            ultimo_estado = mensaje
+            if not abriendo_juego:
+                aviso = "Ventana del juego sin confirmar · " if ventana_sin_confirmar else ""
+                self.estado.set(aviso + mensaje)
+            self.refrescar()
+
         encuentro = Encuentro(clave, anfitrion, self.codigo.get(),
-                              int(self.capacidad.get()) if anfitrion else self.catalogo[clave].get("max_jugadores", 16),
-                              self.estado_encuentro)
+                              int(self.capacidad.get()) if anfitrion else juego.get("max_jugadores", 16),
+                              estado_encuentro)
         if anfitrion and self.publicar.get():
             encuentro.nombre_publico = self.jugador()
         await encuentro.abrir()
         if ejecutable:
             puente = None
             try:
-                await asyncio.wait_for(encuentro.asignado.wait(), 12)
+                try:
+                    await asyncio.wait_for(encuentro.asignado.wait(), 12)
+                except TimeoutError as error:
+                    if clave == "ssss_tap":
+                        raise OSError("El coordinador TAP no confirmó la inscripción de SSSS.") from error
+                    raise
                 if encuentro.llena:
                     raise ValueError("La sala está llena.")
                 puente = PuenteJuego(encuentro, perfil, self.juego_cerrado)
-                await puente.abrir(ejecutable, self.wines.get(clave, ""))
+                wine = self.wines.get(clave, "")
+                abriendo_juego = True
+                auto = sys.platform == "win32" or bool(wine)
+                self.estado.set("Abriendo juego…" if auto else "Preparando la red del juego…")
+                try:
+                    await puente.abrir(ejecutable, wine)
+                    if auto:
+                        ventana_sin_confirmar = not await puente.esperar_ventana(ejecutable)
+                finally:
+                    abriendo_juego = False
+                estado_encuentro(ultimo_estado)
             except BaseException:
                 try:
                     if puente:
