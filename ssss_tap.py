@@ -1,8 +1,6 @@
 """Configuración temporal de SSSS para el adaptador TAP de Nexo-LAN."""
 from contextlib import ExitStack, contextmanager
-import os
-from pathlib import Path
-import runpy
+from ssss_integrado.configuracion_juego import ajustar_conectividad
 
 
 @contextmanager
@@ -27,12 +25,6 @@ def ajuste_temporal(archivo):
 
 @contextmanager
 def preparar_ssss(ejecutable, destinos):
-    vecina = Path(__file__).resolve().parent.parent / "Auxiliar-SSSS"
-    auxiliar = Path(os.environ.get("NEXO_SSSS_DIR", str(vecina))).expanduser()
-    modulo = auxiliar / "configuracion_juego.py"
-    if not modulo.is_file():
-        raise OSError("Ubica Auxiliar-SSSS junto a Nexo-LAN o indica su ruta en NEXO_SSSS_DIR.")
-    ajustar = runpy.run_path(str(modulo))["ajustar_conectividad"]
     carpeta = ejecutable.parent / "steam_settings"
     if not carpeta.is_dir():
         raise OSError("Falta la carpeta steam_settings en la instalación de SSSS.")
@@ -42,7 +34,7 @@ def preparar_ssss(ejecutable, destinos):
         contenido = ajustes.enter_context(ajuste_temporal(config))
         ajustes.enter_context(ajuste_temporal(broadcasts))
         for clave, valor in ((b"listen_port", b"47584"), (b"offline", b"0"), (b"disable_networking", b"0")):
-            contenido = ajustar(contenido, clave, valor)
+            contenido = ajustar_conectividad(contenido, clave, valor)
         config.write_bytes(contenido)
         broadcasts.write_bytes("".join(f"{destino}:47584\n" for destino in destinos).encode("ascii"))
         yield

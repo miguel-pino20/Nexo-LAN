@@ -691,12 +691,7 @@ class Ventana:
             self.controles()
 
     async def abrir_auxiliar_ssss(self):
-        carpeta_vecina = Path(__file__).resolve().parent.parent / "Auxiliar-SSSS"
-        carpeta = Path(os.environ.get("NEXO_SSSS_DIR", str(carpeta_vecina))).expanduser().absolute()
-        if not (carpeta / "interfaz_descubrir.py").is_file():
-            self.datos_ssss = {"salas_estado": "Ubica Auxiliar-SSSS junto a Nexo-LAN o indica su ruta en NEXO_SSSS_DIR."}
-            self.refrescar()
-            return
+        carpeta = Path(__file__).resolve().with_name("ssss_integrado")
         puente = Path(__file__).resolve().with_name("puente_ssss.py")
         python_local = carpeta / ".venv-descubrir" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         interprete = str(python_local) if python_local.is_file() else sys.executable

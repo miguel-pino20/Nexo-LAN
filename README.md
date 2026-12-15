@@ -42,9 +42,9 @@ Selecciona una vez la carpeta común que contiene `war3.exe`. Nexo-LAN lee la ve
 
 ## Saint Seiya Soldiers’ Soul
 
-Mantén **Auxiliar-SSSS** junto a **Nexo-LAN** o define `NEXO_SSSS_DIR` con la ruta del auxiliar. Al elegir **Saint Seiya Soldiers’ Soul**, Nexo-LAN abre el auxiliar en segundo plano y usa el perfil de la cabecera. El directorio en línea pertenece a Nexo-LAN. Las invitaciones empiezan por `nexo/` y se comparten con otros usuarios del launcher. Se pueden crear salas de dos a cuatro jugadores y elegir si se publican.
+Nexo-LAN incluye su propio cliente de Saint Seiya y guarda su configuración por separado. Las invitaciones de la modalidad clásica empiezan por `nexo/`. Para usar su transporte QUIC instala las dependencias de `ssss_integrado/requirements-descubrir.txt` con el Python que ejecuta Nexo-LAN.
 
-En **Configuración del juego**, usa **Examinar…** para elegir la carpeta que contiene `SSSS.exe`. El mismo panel permite seleccionar el modo, preparar la red local, descargar la partida base, aplicar monedas y restaurar la configuración de sala. Nexo-LAN prepara la carpeta al seleccionarla, al abrir la configuración o, si hace falta, al iniciar una sala. Al cerrar Nexo-LAN, el launcher espera a que el auxiliar termine su sesión.
+En **Configuración del juego**, usa **Examinar…** para elegir la carpeta que contiene `SSSS.exe`. El mismo panel permite seleccionar el modo, preparar la red local, descargar la partida base, aplicar monedas y restaurar la configuración de sala. Selecciona una instalación que ya tenga `steam_api.dll` y `steam_settings`. Al cerrar Nexo-LAN, el launcher espera a que su cliente interno termine la sesión.
 
 ### SSSS con TAP experimental
 
