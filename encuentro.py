@@ -3,7 +3,6 @@ import asyncio
 import hashlib
 import hmac
 import json
-import os
 from ipaddress import IPv4Address
 import re
 import secrets
@@ -13,10 +12,6 @@ from conector import Descubrimiento
 
 COORDINADOR = ("207.180.228.141", 47601)
 MARCA_RELEVO = b"NEXO-R1 "
-
-
-def coordinador_tap():
-    return os.environ.get("NEXO_SSSS_TAP_HOST") or COORDINADOR[0]
 
 
 def direccion(texto):
@@ -37,8 +32,7 @@ class Encuentro:
         partes = invitacion.strip().split("/")
         self.dedicado = partes[0] in ("n1", "n2")
         puerto = {"n1": 47602, "n2": 47603}.get(partes[0], COORDINADOR[1])
-        host = socket.gethostbyname(coordinador_tap()) if juego == "ssss_tap" else COORDINADOR[0]
-        self.servidor = host, puerto
+        self.servidor = COORDINADOR[0], puerto
         if partes[0] == "n2" and len(partes) == 4 and partes[2].isdigit():
             self.cupo = int(partes[2])
             prefijo, secreto = partes[1], partes[3]

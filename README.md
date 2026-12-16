@@ -36,6 +36,12 @@ En Windows, para probar Most Wanted Online, selecciona la carpeta de `speed.exe`
 
 El adaptador se puede reutilizar con otros juegos. Cada integración puede definir sus puertos en `trafico_lan` de `juegos.json`. La conexión y el arranque sobre TAP-Windows6 requieren una prueba en Windows.
 
+## Blur (2010)
+
+En **Configuración del juego**, selecciona la carpeta que contiene `Blur.exe`. Si el ejecutable carece de un recurso de versión propio, el panel muestra la fecha de la cabecera de Windows y el SHA-256 para comparar copias.
+
+En **Red local**, Nexo-LAN coordina salas de hasta veinte jugadores. Abre Blur desde su acceso habitual y usa el menú LAN del juego para crear la carrera o unirte a ella.
+
 ## Warcraft III y The Frozen Throne
 
 Selecciona una vez la carpeta común que contiene `war3.exe`. Nexo-LAN lee la versión y el SHA-256 de ese ejecutable compartido. Cada edición tiene su propio listado y sus propios códigos de sala. Abre la edición correspondiente desde su acceso habitual y crea la partida desde el menú de red local del juego.
@@ -45,16 +51,6 @@ Selecciona una vez la carpeta común que contiene `war3.exe`. Nexo-LAN lee la ve
 Nexo-LAN incluye su propio cliente de Saint Seiya y guarda su configuración por separado. Las invitaciones de la modalidad clásica empiezan por `nexo/`. Para usar su transporte QUIC instala las dependencias de `ssss_integrado/requirements-descubrir.txt` con el Python que ejecuta Nexo-LAN.
 
 En **Configuración del juego**, usa **Examinar…** para elegir la carpeta que contiene `SSSS.exe`. El mismo panel permite seleccionar el modo, preparar la red local, descargar la partida base, aplicar monedas y restaurar la configuración de sala. Selecciona una instalación que ya tenga `steam_api.dll` y `steam_settings`. Al cerrar Nexo-LAN, el launcher espera a que su cliente interno termine la sesión.
-
-### SSSS con TAP experimental
-
-Selecciona **TAP** en la barra lateral o pulsa **Configurar TAP** en la configuración de SSSS. Elige la carpeta que contiene `SSSS.exe` y `steam_settings`. Prepara el adaptador de Nexo-LAN. En Linux, elige el Wine o Proton instalado o configura el prefijo de Lutris desde el panel. En Windows, Nexo-LAN abre el ejecutable al entrar a la sala. Cierra otras sesiones de SSSS antes de iniciar la prueba.
-
-El anfitrión crea una sala de tres puestos y comparte su código `n2/ssss_tap/…`. Tras conectar A y B, crea y busca la sala dentro de SSSS. Jueguen primero solos, luego con C conectado al launcher y fuera de la sala del juego, y por último con C de espectador. Repitan A–B en cada etapa y anoten si el indicador de Nexo-LAN muestra enlaces directos. Los cambios temporales en `steam_settings` se restauran al cerrar la sesión.
-
-El coordinador público de Nexo-LAN en Jellymangel admite las salas `ssss_tap`. Para usar un coordinador propio en red local, ejecuta `python3 coordinador_nexo.py` en un equipo accesible por TCP y UDP en el puerto 47603. En cada cliente establece `NEXO_SSSS_TAP_HOST` con la dirección de ese equipo antes de abrir Nexo-LAN. El ajuste del coordinador se aplica únicamente a esta prueba.
-
-Jellymangel intercambia las direcciones de la sala TAP. El tráfico de Saint Seiya solo viaja entre los jugadores por UDP directo. Si aparece **0 pares con UDP directo**, la partida aún no tiene un enlace para enviar tráfico.
 
 ## Discord de Nexo-LAN
 

@@ -21,7 +21,6 @@ import tempfile
 
 from adaptador_lan import abrir_tap_linux, ejecutar_ip
 from encuentro import MARCA_RELEVO
-from ssss_tap import preparar_ssss
 
 
 MARCA = b"NEXO-LAN3"
@@ -214,16 +213,12 @@ class PuenteJuego:
         self.ruta_registro = None
         self.registro_sala = None
         self.bloqueo_sala = None
-        self.ajustes_juego = contextlib.ExitStack()
         self.instancia = secrets.token_bytes(8)
         self.secuencia = 0
         self.recibidas = {}
         self.instancias_cerradas = {p: deque(maxlen=32) for p in self.puestos if p != self.puesto}
 
     async def abrir(self, ejecutable, wine=""):
-        if self.encuentro.juego == "ssss_tap":
-            destinos = [socket.inet_ntoa(ip(p)) for p in self.puestos if p != self.puesto]
-            self.ajustes_juego.enter_context(preparar_ssss(ejecutable, destinos))
         if sys.platform == "win32":
             from adaptador_windows import AdaptadorWindows
 
@@ -256,7 +251,7 @@ class PuenteJuego:
             self.proceso = await asyncio.create_subprocess_exec(
                 "unshare", "--map-current-user", "--keep-caps", "--net",
                 sys.executable, "-B", str(Path(__file__).resolve()),
-                str(hijo.fileno()), self.puesto, self.puestos, self.encuentro.juego, *argumentos_wine,
+                str(hijo.fileno()), self.puesto, self.puestos, *argumentos_wine,
                 pass_fds=(hijo.fileno(),), stdout=asyncio.subprocess.DEVNULL)
         finally:
             hijo.close()
@@ -408,12 +403,6 @@ class PuenteJuego:
         self.al_cerrar()
 
     async def cerrar(self):
-        try:
-            await self.cerrar_adaptador()
-        finally:
-            self.ajustes_juego.close()
-
-    async def cerrar_adaptador(self):
         self.encuentro.recibir_juego = None
         if self.windows is not None:
             await self.windows.cerrar()
@@ -513,15 +502,10 @@ def abrir_wine(puesto, original="", ejecutable="", wine="", raw="0"):
                 registro.write(f"\nNexo-LAN: Wine terminó con código {codigo}.\n".encode())
 
 
-def ejecutar_adaptador(canal, puesto, puestos, juego_id, *argumentos_wine):
+def ejecutar_adaptador(canal, puesto, puestos, *argumentos_wine):
     ejecutar_ip("link", "set", "lo", "up")
     direccion = socket.inet_ntoa(ip(puesto)) + "/24"
     with abrir_tap_linux(INTERFAZ, direccion, mac(puesto), MTU) as tap:
-        if juego_id == "ssss_tap":
-            # WinINet consulta la puerta de enlace al entrar a Batalla Online.
-            # La IP reservada presenta esa ruta a Wine dentro de la LAN aislada.
-            puerta = socket.inet_ntoa(RED + bytes((254,)))
-            ejecutar_ip("route", "replace", "default", "via", puerta, "dev", INTERFAZ)
         for rival in puestos.replace(puesto, ""):
             ejecutar_ip("neigh", "replace", socket.inet_ntoa(ip(rival)), "lladdr", mac(rival).hex(":"),
                          "nud", "permanent", "dev", INTERFAZ)

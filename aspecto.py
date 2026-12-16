@@ -14,8 +14,8 @@ JUEGOS = {
     "prueba": ("LAN", "#7ce2d0", "#183c42"),
     "swat4_competitivo": ("S4", "#98b8f0", "#253959"),
     "nfsmw2005": ("MW", "#f2a866", "#523325"),
+    "blur": ("BLUR", "#f289da", "#3c284c"),
     "ssss": ("SS", "#f1ce7f", "#503a45"),
-    "ssss_tap": ("TAP", "#f1ce7f", "#503a45"),
     "warcraft3": ("WC3", "#e8bb75", "#473626"),
     "warcraft3_tft": ("TFT", "#9dd9ee", "#263f55"),
 }

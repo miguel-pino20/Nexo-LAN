@@ -15,7 +15,7 @@ from threading import Event
 from discord_cliente import archivo_sesion, recuperar_sesion, guardar_sesion, vincular_discord, descargar_avatar
 from perfil_discord import url_api_configurada
 
-from encuentro import COORDINADOR, Encuentro, coordinador_tap
+from encuentro import COORDINADOR, Encuentro
 from conector import Buscador, Sala, conectar, nombre_valido
 from puente_juego import PuenteJuego, localizar_juego, prefijo_lutris, prefijo_wine, versiones_wine
 from version_juego import identificar_ejecutable
@@ -528,19 +528,6 @@ class Ventana:
             radio.pack(side="left", padx=(0, 12))
             radios.append(radio)
 
-        def configurar_tap():
-            if self.botones_juego["ssss_tap"].instate(["disabled"]):
-                return
-            if carpeta.get() and not self.carpetas.get("ssss_tap"):
-                self.carpetas["ssss_tap"] = carpeta.get()
-            ventana.destroy()
-            self.seleccionar("ssss_tap")
-            self.abrir_configuracion()
-
-        titulo_tap = "Configurar TAP · Wine o Proton" if sys.platform.startswith("linux") else "Configurar TAP"
-        boton_tap = ttk.Button(panel, text=titulo_tap, command=configurar_tap)
-        boton_tap.pack(anchor="w", pady=(8, 0))
-
         ttk.Separator(panel).pack(fill="x", pady=12)
         botones = {}
         for accion, titulo in (
@@ -565,8 +552,6 @@ class Ventana:
             online = datos.get("online", True)
             modo.set("online" if online else "lan")
             editable = datos.get("ajustes_editables")
-            tap_bloqueado = self.botones_juego["ssss_tap"].instate(["disabled"])
-            boton_tap.state(["disabled" if tap_bloqueado else "!disabled"])
             for control in (selector, *radios):
                 control.state(["!disabled" if editable else "disabled"])
             acciones = datos.get("acciones_configuracion", {})
@@ -839,8 +824,7 @@ class Ventana:
             await asyncio.sleep(4)
 
     async def leer_directorio(self, clave):
-        host = coordinador_tap() if clave == "ssss_tap" else COORDINADOR[0]
-        lector, escritor = await asyncio.open_connection(host, 47603, limit=131072)
+        lector, escritor = await asyncio.open_connection(COORDINADOR[0], 47603, limit=131072)
         try:
             escritor.write(clave.encode() + b"\n")
             return json.loads(await lector.readline())
@@ -915,12 +899,7 @@ class Ventana:
         if ejecutable:
             puente = None
             try:
-                try:
-                    await asyncio.wait_for(encuentro.asignado.wait(), 12)
-                except TimeoutError as error:
-                    if clave == "ssss_tap":
-                        raise OSError("El coordinador TAP no confirmó la inscripción de SSSS.") from error
-                    raise
+                await asyncio.wait_for(encuentro.asignado.wait(), 12)
                 if encuentro.llena:
                     raise ValueError("La sala está llena.")
                 puente = PuenteJuego(encuentro, perfil, self.juego_cerrado)
