@@ -33,6 +33,18 @@ class MostWanted(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(cfg.read_bytes(), b"editado")
             self.assertEqual(cfg.with_name("server.cfg.antes-nexo-lan").read_bytes(), original)
 
+    def test_configuracion_original(self):
+        with TemporaryDirectory() as carpeta:
+            cfg = Path(carpeta) / "server.cfg"
+            exe = cfg.with_name("speed.exe")
+            original = b'ADDR=%%bind("159.153.253.82")\r\n'
+            cfg.write_bytes(original)
+            preparar_most_wanted(exe, "A")
+            with patch.dict("os.environ", {"NEXO_CFG_ORIGINAL": "1"}):
+                preparar_most_wanted(exe, "A")
+                self.assertEqual(cfg.read_bytes(), original)
+                self.assertFalse(cfg.with_name("server.cfg.antes-nexo-lan").exists())
+
     async def test_difusion_anfitrion(self):
         entregar = Mock()
         tap = AdaptadorWindows("A", "ABC", {"difusion_udp": [9999]}, entregar, Mock())

@@ -343,7 +343,7 @@ def preparar_most_wanted(ejecutable, puesto):
             respaldo.unlink()
         else:
             raise OSError(f"Hay una copia previa de server.cfg. Revisa {respaldo}.")
-    if not ruta.exists():
+    if os.environ.get("NEXO_CFG_ORIGINAL") == "1" or not ruta.exists():
         return lambda: None
     original = ruta.read_bytes()
     temporal = configurar_servidor(original)
