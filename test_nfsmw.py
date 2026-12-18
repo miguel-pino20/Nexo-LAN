@@ -74,7 +74,8 @@ class MostWanted(unittest.IsolatedAsyncioTestCase):
             direcciones = {p: ("127.0.0.1", 5000+i) for i, p in enumerate(puestos)}
             sala.puesto = "A"
             sala.rutas = {p: (d,) for p, d in direcciones.items() if p != "A"}
-            puente = PuenteJuego(sala, catalogo[juego]["trafico_lan"], None)
+            with TemporaryDirectory() as carpeta, patch.object(Path, "home", return_value=Path(carpeta)):
+                puente = PuenteJuego(sala, catalogo[juego]["trafico_lan"], None)
             servidor = Coordinador(catalogo)
             servidor.connection_made(Mock())
             sala.udp = Mock()
