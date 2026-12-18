@@ -433,7 +433,7 @@ class Ventana:
             ttk.Radiobutton(modos, text=titulo, value=valor, variable=self.modo,
                             command=self.cambiar_modo).pack(side="left", padx=(0, 12))
         if clave == "blur":
-            ttk.Checkbutton(panel, text="Reservar UDP por NAT-PMP al crear salas online de Blur",
+            ttk.Checkbutton(panel, text="Reservar UDP por NAT-PMP al crear o entrar en salas online de Blur",
                             variable=self.nat_blur, command=self.guardar).pack(anchor="w", pady=(10, 0))
             ttk.Label(panel, text="Se recuerda entre sesiones. La reserva se libera al salir.",
                       style="Detalle.TLabel").pack(anchor="w")

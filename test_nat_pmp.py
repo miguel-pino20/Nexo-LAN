@@ -30,3 +30,21 @@ class TestNAT(unittest.IsolatedAsyncioTestCase):
             reserva.mantener(60)
             espera.assert_called_with(30)
             solicitud.assert_called_once_with(None, 42000, 60)
+
+    async def test_invitado(self):
+        host = Encuentro("blur", True, "", 2, lambda _: None)
+        for activo, soporte in [(True, True), (True, False), (False, True)]:
+            with self.subTest(activo=activo, soporte=soporte):
+                invitado = Encuentro("blur", False, host.invitacion, 2, lambda _: None)
+                invitado.servidor = ("127.0.0.1", 47603)
+                with patch("nat_pmp.gateway", return_value="router"), patch(
+                        "nat_pmp.request", side_effect=(lambda r, p, t: (p, t)) if soporte else OSError
+                ) as solicitud:
+                    await invitado.abrir(reservar_udp=activo)
+                    puerto = invitado.udp.get_extra_info("sockname")[1]
+                    self.assertFalse(invitado.tarea.done())
+                    await invitado.cerrar_sala()
+                    llamadas = [call("router", puerto, 60)] if activo else []
+                    if activo and soporte:
+                        llamadas.append(call("router", puerto, 0))
+                    self.assertEqual(solicitud.call_args_list, llamadas)

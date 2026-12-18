@@ -70,7 +70,7 @@ class Encuentro:
         self.ultima = bucle.time()
         self.udp, _ = await bucle.create_datagram_endpoint(
             lambda: Descubrimiento(self.recibir), local_addr=("0.0.0.0", 0))
-        if reservar_udp and self.anfitrion and self.juego == "blur":
+        if reservar_udp and self.juego == "blur":
             self.informar("Comprobando NAT-PMP…")
             self.reserva = Reserva(self.udp.get_extra_info("sockname")[1])
             await asyncio.to_thread(self.reserva.iniciar)
