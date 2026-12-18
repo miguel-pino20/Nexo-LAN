@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 import struct
@@ -5,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from adaptador_windows import preparar_most_wanted
+from adaptador_windows import AdaptadorWindows, CERRADO, mensaje, preparar_most_wanted
 from coordinador_nexo import Coordinador
 from encuentro import Encuentro
 from puente_juego import PuenteJuego, ip, mac
@@ -31,6 +32,23 @@ class MostWanted(unittest.IsolatedAsyncioTestCase):
             restaurar()
             self.assertEqual(cfg.read_bytes(), b"editado")
             self.assertEqual(cfg.with_name("server.cfg.antes-nexo-lan").read_bytes(), original)
+
+    async def test_difusion_anfitrion(self):
+        entregar = Mock()
+        tap = AdaptadorWindows("A", "ABC", {"difusion_udp": [9999]}, entregar, Mock())
+        trama = (b"\xff" * 6 + mac("A") + b"\x08\x00" +
+                 struct.pack("!BBHHHBBH", 69, 0, 28, 0, 0, 64, 17, 0) +
+                 ip("A") + b"\xff" * 4 + struct.pack("!HHHH", 50000, 9999, 8, 0))
+        lector = asyncio.StreamReader()
+        lector.feed_data(mensaje(trama) + mensaje(CERRADO))
+        lector.feed_eof()
+        with TemporaryDirectory() as carpeta:
+            tap.registro = Path(carpeta) / "Nexo-difusion.txt"
+            tap.difusiones = 0
+            await tap.leer(lector)
+            self.assertEqual(tap.difusiones, 1)
+            self.assertTrue(tap.registro.exists())
+            entregar.assert_called_once_with(trama)
 
     async def test_relevo(self):
         catalogo = json.loads(Path(__file__).with_name("juegos.json").read_text(encoding="utf8"))

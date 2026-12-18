@@ -250,9 +250,9 @@ def transportar_tap(canal, lector, handle, puesto, puestos, fisica, perfil):
                 if arp:
                     escribir_tap(arp)
                 if al_puente:
-                    # El anfitrión también descubre su servidor mediante broadcast.
+                    # Prueba sin reinyección de broadcast en el anfitrión.
                     # La MAC virtual evita recapturar la copia como tráfico saliente.
-                    if (al_puente[:6] == DIFUSION and destinos_trama(
+                    if (puesto != "A" and al_puente[:6] == DIFUSION and destinos_trama(
                             al_puente, puesto, PUESTOS, perfil)):
                         escribir_tap(al_puente)
                     canal.sendall(mensaje(al_puente))
@@ -433,6 +433,11 @@ class AdaptadorWindows:
         if respuesta != b"LISTO":
             detalle = respuesta.removeprefix(ERROR_ADAPTADOR).decode("utf-8", errors="replace")
             raise OSError(detalle or "No se pudo preparar el adaptador de Windows.")
+        self.difusiones = 0
+        self.registro = Path.home() / "Nexo-difusion.txt"
+        if self.configuracion["puesto"] == "A":
+            with contextlib.suppress(OSError):
+                self.registro.write_text("Prueba sin copia local. Difusiones TAP: 0", encoding="utf8")
         self.tarea = asyncio.create_task(self.leer(lector))
         self.restaurar = preparar_most_wanted(ejecutable, self.configuracion["puesto"])
         self.juego = await asyncio.create_subprocess_exec(str(ejecutable), cwd=ejecutable.parent)
@@ -483,6 +488,12 @@ class AdaptadorWindows:
                     if not self.cerrando:
                         self.al_cerrar(datos[len(ERROR_ADAPTADOR):].decode("utf-8", errors="replace"))
                     return
+                if (self.configuracion["puesto"] == "A" and datos[:6] == DIFUSION
+                        and destinos_trama(datos, "A", PUESTOS, self.configuracion["perfil"])):
+                    self.difusiones += 1
+                    if self.difusiones <= 10 or self.difusiones % 100 == 0:
+                        with contextlib.suppress(OSError):
+                            self.registro.write_text(f"Prueba sin copia local. Difusiones TAP: al menos {self.difusiones}", encoding="utf8")
                 self.entregar(datos)
         except (OSError, ValueError, asyncio.IncompleteReadError):
             if not self.cerrando:
