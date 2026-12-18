@@ -32,7 +32,7 @@ En Windows 10 y 11, **Nexo-Lan.bat** comprueba si está instalado **Nexo-LAN Jue
 
 Los juegos que requieren este adaptador bloquean **Crear sala** y **Entrar a la sala** en modo Online hasta que la comprobación pase. El botón **Preparar adaptador** abre el instalador de Windows o una terminal en Linux. En Linux, el asistente usa el gestor disponible de Fedora, CachyOS/Arch, Ubuntu/Debian u openSUSE para instalar solo las utilidades que falten y carga `tun` si hace falta. Si el kernel o la política del sistema impiden crear la red aislada, la prueba muestra el error.
 
-En Windows, para probar Most Wanted Online, selecciona la carpeta de `speed.exe` y cierra el juego antes de crear o unirte a una sala. Acepta el permiso de administrador para que el auxiliar prepare **Nexo-LAN Juegos**. Nexo-LAN abre `speed.exe` con los permisos del usuario. El anfitrión usa una configuración temporal de `server.cfg`. Al finalizar la sala, el auxiliar retira la dirección y las reglas de red temporales y el launcher restaura el archivo.
+En Windows, para probar Most Wanted Online, selecciona la carpeta de `speed.exe` y cierra el juego antes de crear o unirte a una sala. Acepta el permiso de administrador para que el auxiliar prepare **Nexo-LAN Juegos**. Nexo-LAN abre `speed.exe` con los permisos del usuario. El anfitrión conserva los valores de `server.cfg` del juego. Al finalizar la sala, el auxiliar retira la dirección y las reglas de red temporales.
 
 El adaptador se puede reutilizar con otros juegos. Cada integración puede definir sus puertos en `trafico_lan` de `juegos.json`. La conexión y el arranque sobre TAP-Windows6 requieren una prueba en Windows.
 

@@ -308,35 +308,22 @@ def preparar_most_wanted(ejecutable, puesto):
         return lambda: None
     ruta = ejecutable.with_name("server.cfg")
     respaldo = ruta.with_name("server.cfg.antes-nexo-lan")
-    original = ruta.read_bytes()
+    # Recupera únicamente cambios reconocibles de versiones anteriores.
     if respaldo.exists():
-        if not re.search(rb'(?mi)^ADDR=%%bind\("10\.79\.4\.1"\)', original):
-            raise OSError(f"Hay una copia previa de server.cfg. Revisa {respaldo}.")
         original = respaldo.read_bytes()
-    direccion = socket.inet_ntoa(ip(puesto))
-    editado, cambios = ENLACE.subn(f'ADDR=%%bind("{direccion}")'.encode(), original, count=1)
-    if not cambios:
-        raise ValueError("server.cfg no contiene una directiva ADDR para el servidor LAN.")
-    # El servidor debe usar la misma interfaz para escuchar y para TRUST_MATCH.
-    editado = re.sub(
-        rb'(?mi)^[ \t]*TRUST_MATCH[ \t]*=[^\r\n]*',
-        f'TRUST_MATCH=%%bind("{direccion}")'.encode(), editado)
-    if not respaldo.exists():
-        with respaldo.open("xb") as archivo:
-            archivo.write(original)
-    try:
-        escritura_atomica(ruta, editado)
-    except OSError:
-        if ruta.read_bytes() == original:
-            respaldo.unlink(missing_ok=True)
-        raise
-
-    def restaurar():
-        if ruta.read_bytes() == editado:
+        actual = ruta.read_bytes()
+        anterior = ENLACE.sub(b'ADDR=%%bind("10.79.4.1")', original, count=1)
+        anterior_trust = re.sub(
+            rb'(?mi)^[ \t]*TRUST_MATCH[ \t]*=[^\r\n]*',
+            b'TRUST_MATCH=%%bind("10.79.4.1")', anterior)
+        if actual in (anterior, anterior_trust):
             escritura_atomica(ruta, original)
-            respaldo.unlink(missing_ok=True)
-
-    return restaurar
+            respaldo.unlink()
+        elif actual == original:
+            respaldo.unlink()
+        else:
+            raise OSError(f"Hay una copia previa de server.cfg. Revisa {respaldo}.")
+    return lambda: None
 
 
 def juego_abierto(nombre):
