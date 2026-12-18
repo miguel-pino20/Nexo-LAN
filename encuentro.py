@@ -64,6 +64,9 @@ class Encuentro:
         self.ultimo_relevo = None
 
         self.reserva = None
+        self.anunciadas = {}
+        self.sondas = {}
+        self.rtt = {}
 
     async def abrir(self, reservar_udp=False):
         bucle = asyncio.get_running_loop()
@@ -95,12 +98,49 @@ class Encuentro:
             anuncio = json.dumps([self.invitacion, self.nombre_publico]).encode()
             self.udp.sendto(b"PUBLICAR " + anuncio, self.servidor)
 
+    def mensaje_directo(self, tipo, destino, nonce):
+        cuerpo = tipo + self.puesto.encode() + destino.encode() + nonce
+        return b"BLUR1" + cuerpo + hmac.digest(self.clave_juego, cuerpo, "sha256")[:16]
+
+    def probar_directo(self, puesto, ruta):
+        nonce = secrets.token_bytes(8)
+        self.sondas[nonce] = puesto, asyncio.get_running_loop().time()
+        self.udp.sendto(self.mensaje_directo(b"?", puesto, nonce), ruta)
+
+    def recibir_directo(self, datos, origen, ahora):
+        if len(datos) != 32 or not self.puesto:
+            return
+        cuerpo = datos[5:16]
+        puesto = chr(cuerpo[1])
+        if (chr(cuerpo[2]) != self.puesto
+                or not any(ip == origen[0] for ip, _ in self.anunciadas.get(puesto, ()))
+                or not hmac.compare_digest(datos[16:], hmac.digest(self.clave_juego, cuerpo, "sha256")[:16])):
+            return
+        nonce = cuerpo[3:]
+        if cuerpo[:1] == b"?":
+            self.udp.sendto(self.mensaje_directo(b"!", puesto, nonce), origen)
+            # La red móvil puede asignar un puerto distinto para cada destino.
+            if origen not in self.rutas[puesto]:
+                self.probar_directo(puesto, origen)
+        elif cuerpo[:1] == b"!":
+            rival, inicio = self.sondas.pop(nonce, (None, 0))
+            if rival != puesto or ahora - inicio > 4:
+                return
+            self.vistos[origen] = ahora
+            self.rtt[puesto] = round((ahora - inicio) * 1000)
+            self.rutas[puesto] = tuple(dict.fromkeys((origen, *self.anunciadas[puesto])))
+
     async def actualizar(self):
         while not self.llena:
             self.enviar("H" if self.anfitrion else "I")
-            for destinos in self.rutas.values():
+            ahora = asyncio.get_running_loop().time()
+            self.sondas = {n: v for n, v in self.sondas.items() if ahora - v[1] < 4}
+            for puesto, destinos in self.rutas.items():
                 for destino in destinos:
-                    self.udp.sendto(self.sonda, destino)
+                    if self.juego == "blur":
+                        self.probar_directo(puesto, destino)
+                    else:
+                        self.udp.sendto(self.sonda, destino)
             if asyncio.get_running_loop().time() - self.ultima > 8:
                 self.participantes = None
                 self.informar("Sin confirmación de Jellymangel. Reintentando…")
@@ -110,17 +150,20 @@ class Encuentro:
         ahora = asyncio.get_running_loop().time()
         if self.juego == "blur" and not self.anfitrion and self.puesto:
             directo = origen in self.rutas.get("A", ()) and datos == self.aviso_cierre
-            relevo = origen == self.servidor and datos == MARCA_RELEVO + self.aviso_cierre
-            if directo or relevo:
+            if directo:
                 self.finalizada.set()
                 return
         if origen != self.servidor:
-            if hmac.compare_digest(datos, self.sonda) and any(origen in r for r in self.rutas.values()):
+            if self.juego == "blur" and datos.startswith(b"BLUR1"):
+                self.recibir_directo(datos, origen, ahora)
+            elif self.juego != "blur" and hmac.compare_digest(datos, self.sonda) and any(origen in r for r in self.rutas.values()):
                 self.vistos[origen] = ahora
             elif self.recibir_juego is not None:
                 self.recibir_juego(datos, origen)
             return
         if datos.startswith(MARCA_RELEVO):
+            if self.juego == "blur":
+                return
             if self.recibir_juego is not None:
                 self.recibir_juego(datos[len(MARCA_RELEVO):], origen)
             return
@@ -142,15 +185,30 @@ class Encuentro:
         self.participantes = 1 + len(rutas)
         self.puesto = partes[2]
         self.asignado.set()
+        if self.juego == "blur":
+            anteriores = self.anunciadas
+            self.anunciadas = rutas.copy()
+            for p, destinos in self.anunciadas.items():
+                if anteriores.get(p) == destinos:
+                    rutas[p] = self.rutas[p]
+                else:
+                    for destino in destinos:
+                        self.probar_directo(p, destino)
         self.rutas = rutas
         self.ultima = ahora
         self.vistos = {ip: t for ip, t in self.vistos.items() if ahora - t < 5}
         directos = sum(any(ip in self.vistos for ip in ruta) for ruta in rutas.values())
         relevo = " · tráfico reenviado por Jellymangel" if (
             self.ultimo_relevo is not None and ahora - self.ultimo_relevo < 8) else ""
+        if self.juego == "blur" and rutas:
+            if directos < len(rutas):
+                relevo = " · Falta conexión directa"
+            elif len(rutas) == 1 and next(iter(rutas)) in self.rtt:
+                relevo = f" · {self.rtt[next(iter(rutas))]} ms"
         nat = f" · {self.reserva.estado}" if self.reserva else ""
+        pares = "1 par" if directos == 1 else f"{directos} pares"
         self.informar(f"Jellymangel · {1 + len(rutas)}/{self.cupo} participantes · "
-                      f"{directos} pares con UDP directo{relevo}{nat}")
+                      f"{pares} con UDP directo{relevo}{nat}")
 
     async def avisar_cierre(self):
         if self.juego != "blur" or not self.anfitrion or not self.udp or self.puesto != "A":
@@ -160,9 +218,6 @@ class Encuentro:
             for puesto, rutas in self.rutas.items():
                 for ruta in rutas:
                     self.udp.sendto(self.aviso_cierre, ruta)
-                if self.invitacion.startswith("n2/"):
-                    cabecera = MARCA_RELEVO + self.codigo.encode() + puesto.encode()
-                    self.udp.sendto(cabecera + self.aviso_cierre, self.servidor)
             await asyncio.sleep(0.1)
 
     async def cerrar_sala(self):

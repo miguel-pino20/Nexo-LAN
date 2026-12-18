@@ -492,15 +492,17 @@ def alias_blur(nombre, puesto):
 
 
 def proton_blur(wine, destino, alias):
-    # GE-Proton 10-28 devuelve una cadena fija de 9 bytes en GetUserNameA.
-    # Solo personalizar la copia de esa compilación conocida.
+    # GetUserNameA devuelve una cadena fija de 9 bytes en estas compilaciones.
     relativa = Path("files/lib/wine/i386-windows/advapi32.dll")
     origen = Path(wine).resolve()
     dll = origen / relativa
     if not dll.is_file() or dll.resolve() != dll:
         return wine
     datos = dll.read_bytes()
-    if hashlib.sha256(datos).hexdigest() != "230890a2178393adb20a27a476fe8c5ae5ee1a85d3d91188b11a0fec2aa16eb0":
+    if hashlib.sha256(datos).hexdigest() not in {
+        "230890a2178393adb20a27a476fe8c5ae5ee1a85d3d91188b11a0fec2aa16eb0",  # GE-Proton10-28
+        "5a8f19dc2e2c7e847b6820fac0770beb5b555e22ce8c6a6a5ed34abe3926dff7",  # GE-Proton11-19 x86_64
+    }:
         return wine
     subprocess.run(("cp", "-a", "--reflink=auto", str(origen), str(destino)),
                    check=True, capture_output=True, text=True)

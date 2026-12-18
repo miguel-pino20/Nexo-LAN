@@ -22,7 +22,7 @@ class Blur(unittest.TestCase):
 
     def test_perfil(self):
         catalogo = json.loads(Path(__file__).with_name("juegos.json").read_text())
-        self.assertIn("blur", Coordinador(catalogo).juegos_relevo)
+        self.assertNotIn("blur", Coordinador(catalogo).juegos_relevo)
         perfil = catalogo["blur"]["trafico_lan"]
         for puerto in (3074, 50001):
             self.assertEqual(destinos_trama(paquete(puerto), "A", PUESTOS, perfil), "BCDEFGHIJKLMNOPQRST")
@@ -53,7 +53,7 @@ class CierreBlur(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(invitado.finalizada.is_set())
         invitado.finalizada.clear()
         invitado.recibir(None, MARCA_RELEVO + host.aviso_cierre, host.servidor)
-        self.assertTrue(invitado.finalizada.is_set())
+        self.assertFalse(invitado.finalizada.is_set())
 
 
 class Diagnostico(unittest.IsolatedAsyncioTestCase):
@@ -78,9 +78,12 @@ class Diagnostico(unittest.IsolatedAsyncioTestCase):
                 puente.diagnostico = RegistroBlur(Path(carpeta)/puente.puesto, asyncio.get_running_loop())
             y.canal = Mock()
             y.canal.send.side_effect = len
+            x.enviar_trama(paquete(3074))
+            a.udp.sendto.assert_not_called()
+            a.vistos[a.rutas["B"][0]] = asyncio.get_running_loop().time()
             x.enviar_trama(paquete(9999))
             x.enviar_trama(paquete(3074))
-            y.recibir(a.udp.sendto.call_args.args[0][len(MARCA_RELEVO) + 25:], b.servidor)
+            y.recibir(a.udp.sendto.call_args.args[0], b.rutas["A"][0])
             for puente in (x, y):
                 puente.diagnostico.cerrar()
             envio, entrada = [(Path(carpeta)/p).read_text() for p in "AB"]
@@ -88,6 +91,18 @@ class Diagnostico(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("test", envio + entrada)
             resumen = comparar(envio.splitlines(), entrada.splitlines(), "B", "A")
             self.assertEqual(len(next(iter(resumen.values()))[1]), 1)
+
+    async def test_conserva_registro_anterior(self):
+        import asyncio
+        from tempfile import TemporaryDirectory
+        from diagnostico_blur import RegistroBlur
+
+        with TemporaryDirectory() as carpeta:
+            ruta = Path(carpeta) / "Nexo-Blur-A.log"
+            ruta.write_text("primera sala")
+            registro = RegistroBlur(ruta, asyncio.get_running_loop())
+            registro.cerrar()
+            self.assertEqual(ruta.with_suffix(".anterior.log").read_text(), "primera sala")
 
 
 class VentanaBlur(unittest.TestCase):
@@ -102,3 +117,35 @@ class VentanaBlur(unittest.TestCase):
             self.assertTrue(proceso_juego(proceso, "blur.exe"))
             (proceso / "cmdline").write_bytes(b"otro.exe\0Blur.exe\0")
             self.assertFalse(proceso_juego(proceso, "blur.exe"))
+
+
+class DirectoBlur(unittest.IsolatedAsyncioTestCase):
+    async def test_puerto_movil_distinto(self):
+        from encuentro import Encuentro
+        from unittest.mock import Mock
+
+        a = Encuentro("blur", True, "", 2, print)
+        b = Encuentro("blur", False, a.invitacion, 2, print)
+        casa = ("192.0.2.1", 3000)
+        movil = ("192.0.2.2", 4000)
+        nuevo = (movil[0], 5000)
+        for e, puesto, rival, ip in [(a, "A", "B", movil), (b, "B", "A", casa)]:
+            e.puesto = puesto
+            e.udp = Mock()
+            e.anunciadas = {rival: (ip,)}
+            e.rutas = e.anunciadas.copy()
+        b.probar_directo("A", casa)
+        pregunta = b.udp.sendto.call_args.args[0]
+        a.recibir(None, pregunta[:-1] + bytes([pregunta[-1] ^ 1]), nuevo)
+        a.recibir(None, pregunta, ("192.0.2.3", 5000))
+        a.udp.sendto.assert_not_called()
+        a.recibir(None, pregunta, nuevo)
+        self.assertNotIn(nuevo, a.vistos)
+        for llamada in a.udp.sendto.call_args_list:
+            datos, destino = llamada.args
+            self.assertEqual(destino, nuevo)
+            b.recibir(None, datos, casa)
+        a.recibir(None, b.udp.sendto.call_args.args[0], nuevo)
+        self.assertEqual(a.rutas["B"][0], nuevo)
+        self.assertIn(nuevo, a.vistos)
+        self.assertIn(casa, b.vistos)

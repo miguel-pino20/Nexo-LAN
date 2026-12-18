@@ -9,7 +9,9 @@ class RegistroBlur:
         self.bucle = bucle
         self.lineas = deque(maxlen=5000)
         self.cuentas = Counter()
-        self.archivo = ruta.open("w", encoding="utf8")
+        if ruta.is_file():
+            ruta.replace(ruta.with_suffix(".anterior.log"))
+        self.archivo = ruta.open("x", encoding="utf8")
         self.archivo.write("UTC evento rival ruta secuencia protocolo puertos bytes\n")
         self.temporizador = bucle.call_later(1, self.volcar)
 
@@ -81,8 +83,17 @@ if __name__ == "__main__":
 
     a, b = [Path(ruta).read_text(encoding="utf8").splitlines() for ruta in sys.argv[1:]]
     print("UTC sentido ruta enviados sin_entrada diferencia_mediana_ms (incluye desfase de relojes)")
+    muestras = {}
     for origen, rival, envio, entrada in (("A", "B", a, b), ("B", "A", b, a)):
         for (hora, ruta), (cuenta, demoras) in comparar(envio, entrada, rival, origen).items():
+            muestras.setdefault(ruta, {}).setdefault(origen, []).extend(demoras)
             n = cuenta["envios"]
             print(hora, origen + ">" + rival, ruta, n, n-len(demoras),
                   round(median(demoras)) if demoras else "-")
+
+    # El desfase constante entre relojes se cancela al sumar ambos sentidos.
+    for ruta, sentidos in muestras.items():
+        if sentidos.get("A") and sentidos.get("B"):
+            ida, vuelta = (median(sentidos[p]) for p in "AB")
+            print(f"{ruta} · ida y vuelta estimada {ida + vuelta:.0f} ms "
+                  f"· desfase aproximado del reloj B respecto a A {(ida - vuelta)/2000:+.2f} s")

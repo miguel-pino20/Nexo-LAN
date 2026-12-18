@@ -43,7 +43,7 @@ En **Configuración del juego**, activa una vez **Reservar UDP por NAT-PMP** en 
 
 En **Configuración del juego**, selecciona la carpeta que contiene `Blur.exe`. Si el ejecutable carece de un recurso de versión propio, el panel muestra la fecha de la cabecera de Windows y el SHA-256 para comparar copias.
 
-En **Nexo-LAN Online**, prepara el adaptador y crea o entra en una sala. En Linux elige Wine o Proton en la configuración para el arranque automático. Dentro de Blur, el anfitrión crea la partida LAN y los demás la buscan en ese mismo menú. Mantén abierta la sala de Nexo-LAN durante la carrera. El puente admite difusión y tráfico UDP en 3074 y 50001, con relevo por Jellymangel si falla la ruta directa.
+En **Nexo-LAN Online**, prepara el adaptador y crea o entra en una sala. En Linux elige Wine o Proton en la configuración para el arranque automático. Dentro de Blur, el anfitrión crea la partida LAN y los demás la buscan en ese mismo menú. Mantén abierta la sala de Nexo-LAN durante la carrera. El puente admite difusión y tráfico UDP en 3074 y 50001. Ambos equipos deben actualizar Nexo-LAN. Jellymangel coordina la sala y el juego requiere UDP directo entre los participantes. Antes de buscar partida comprueba que aparezca un par directo por cada rival.
 
 En **Red local**, Nexo-LAN coordina salas de hasta veinte jugadores. Abre Blur desde su acceso habitual y usa el menú LAN del juego para crear la carrera o unirte a ella.
 

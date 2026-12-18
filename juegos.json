@@ -20,7 +20,7 @@
     "nombre": "Blur (2010)",
     "max_jugadores": 20,
     "adaptador_online": true,
-    "trafico_lan": {"difusion_udp": [3074, 50001], "udp": [3074, 50001]},
+    "trafico_lan": {"relevo": false, "difusion_udp": [3074, 50001], "udp": [3074, 50001]},
     "ejecutables": ["Blur.exe"]
   },
   "ssss": {
