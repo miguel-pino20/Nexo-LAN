@@ -4,7 +4,7 @@ import struct
 import unittest
 
 from coordinador_nexo import Coordinador
-from puente_juego import DIFUSION, PUESTOS, destinos_trama, ip, mac
+from puente_juego import alias_blur, DIFUSION, PUESTOS, destinos_trama, ip, mac
 
 
 def paquete(puerto, destino=None):
@@ -15,6 +15,11 @@ def paquete(puerto, destino=None):
 
 
 class Blur(unittest.TestCase):
+    def test_alias(self):
+        self.assertEqual(alias_blur("Ángel 🎮", "A"), "Angel")
+        self.assertEqual(alias_blur("JugadorLargo", "B"), "Jugador-B")
+        self.assertEqual(alias_blur("🎮", "A"), "Jugador-A")
+
     def test_perfil(self):
         catalogo = json.loads(Path(__file__).with_name("juegos.json").read_text())
         self.assertIn("blur", Coordinador(catalogo).juegos_relevo)
@@ -23,3 +28,29 @@ class Blur(unittest.TestCase):
             self.assertEqual(destinos_trama(paquete(puerto), "A", PUESTOS, perfil), "BCDEFGHIJKLMNOPQRST")
             self.assertEqual(destinos_trama(paquete(puerto, "T"), "A", PUESTOS, perfil), "T")
         self.assertFalse(destinos_trama(paquete(9999), "A", PUESTOS, perfil))
+
+
+class CierreBlur(unittest.IsolatedAsyncioTestCase):
+    async def test_cierre(self):
+        from encuentro import Encuentro, MARCA_RELEVO
+        from unittest.mock import Mock
+
+        host = Encuentro("blur", True, "", 2, print)
+        invitado = Encuentro("blur", False, host.invitacion, 2, print)
+        host.puesto, invitado.puesto = "A", "B"
+        host.udp = Mock()
+        host.local = ""
+        origen = ("127.0.0.1", 10001)
+        destino = ("127.0.0.1", 10002)
+        host.rutas = {"B": (destino,)}
+        invitado.rutas = {"A": (origen,)}
+        invitado.recibir(None, host.aviso_cierre, destino)
+        invitado.recibir(None, host.aviso_cierre[:-1], origen)
+        self.assertFalse(invitado.finalizada.is_set())
+        await host.avisar_cierre()
+        host.udp.sendto.assert_any_call(host.aviso_cierre, destino)
+        invitado.recibir(None, host.aviso_cierre, origen)
+        self.assertTrue(invitado.finalizada.is_set())
+        invitado.finalizada.clear()
+        invitado.recibir(None, MARCA_RELEVO + host.aviso_cierre, host.servidor)
+        self.assertTrue(invitado.finalizada.is_set())

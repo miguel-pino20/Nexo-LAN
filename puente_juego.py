@@ -18,6 +18,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 from adaptador_lan import abrir_tap_linux, ejecutar_ip
 from encuentro import MARCA_RELEVO
@@ -226,7 +227,7 @@ class PuenteJuego:
         self.recibidas = {}
         self.instancias_cerradas = {p: deque(maxlen=32) for p in self.puestos if p != self.puesto}
 
-    async def abrir(self, ejecutable, wine=""):
+    async def abrir(self, ejecutable, wine="", nombre_blur=""):
         if sys.platform == "win32":
             from adaptador_windows import AdaptadorWindows
 
@@ -241,7 +242,7 @@ class PuenteJuego:
         if wine:
             original = prefijo_wine(ejecutable, wine)
             raw = "1" if self.perfil.get("raw_wine") else "0"
-            argumentos_wine = (str(original), str(ejecutable.relative_to(original)), wine, raw)
+            argumentos_wine = (str(original), str(ejecutable.relative_to(original)), wine, raw, nombre_blur)
             self.ruta_registro = estado_nexo() / f"wine-{ejecutable.stem}-{self.puesto}.log"
         registro = archivo_sala(ejecutable)
         registro.parent.mkdir(parents=True, exist_ok=True)
@@ -293,7 +294,7 @@ class PuenteJuego:
         red = datos_red(self.proceso.pid)["net"]
         nombre = ejecutable.name.casefold()
         limite = self.bucle.time() + 90
-        while self.proceso.returncode is None and self.bucle.time() < limite:
+        while not self.encuentro.finalizada.is_set() and self.proceso.returncode is None and self.bucle.time() < limite:
             consulta = await asyncio.create_subprocess_exec(
                 wmctrl, "-lp", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
             salida, _ = await consulta.communicate()
@@ -452,13 +453,39 @@ class PuenteJuego:
             self.bloqueo_sala = None
 
 
+def alias_blur(nombre, puesto):
+    texto = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode()
+    alias = "".join(c for c in texto if c.isalnum() or c in "._-")
+    return alias[:9] if len(alias) <= 9 and alias else (alias[:7] or "Jugador") + "-" + puesto
+
+
+def proton_blur(wine, destino, alias):
+    # GE-Proton 10-28 devuelve una cadena fija de 9 bytes en GetUserNameA.
+    # Solo personalizar la copia de esa compilación conocida.
+    relativa = Path("files/lib/wine/i386-windows/advapi32.dll")
+    origen = Path(wine).resolve()
+    dll = origen / relativa
+    if not dll.is_file() or dll.resolve() != dll:
+        return wine
+    datos = dll.read_bytes()
+    if hashlib.sha256(datos).hexdigest() != "230890a2178393adb20a27a476fe8c5ae5ee1a85d3d91188b11a0fec2aa16eb0":
+        return wine
+    subprocess.run(("cp", "-a", "--reflink=auto", str(origen), str(destino)),
+                   check=True, capture_output=True, text=True)
+    copia = destino / relativa
+    copia.unlink()
+    copia.write_bytes(datos.replace(b"steamuser\0", alias.encode("ascii").ljust(10, b"\0"), 1))
+    return str(destino)
+
+
 @contextlib.contextmanager
-def abrir_wine(puesto, original="", ejecutable="", wine="", raw="0"):
+def abrir_wine(puesto, original="", ejecutable="", wine="", raw="0", nombre_blur=""):
     if not wine:
         yield None
         return
 
-    with tempfile.TemporaryDirectory(prefix="partida-", dir=estado_nexo()) as carpeta:
+    with contextlib.ExitStack() as pila:
+        carpeta = pila.enter_context(tempfile.TemporaryDirectory(prefix="partida-", dir=estado_nexo()))
         prefijo = Path(carpeta)
         subprocess.run(("cp", "-a", "--reflink=auto", original + "/.", carpeta),
                        check=True, capture_output=True, text=True)
@@ -466,6 +493,12 @@ def abrir_wine(puesto, original="", ejecutable="", wine="", raw="0"):
         entorno = {**os.environ, "WINEPREFIX": str(prefijo),
                    "WINEDEBUG": os.environ.get("NEXO_WINEDEBUG", "-all,err+all")}
         proton = Path(wine).is_dir()
+        estado_alias = ""
+        if proton and nombre_blur and archivo.name.lower() == "blur.exe":
+            temporal = pila.enter_context(tempfile.TemporaryDirectory(prefix="blur-", dir=estado_nexo()))
+            personalizado = proton_blur(wine, Path(temporal) / "Proton", alias_blur(nombre_blur, puesto))
+            estado_alias = "aplicado" if personalizado != wine else "Proton incompatible"
+            wine = personalizado
         proton_lan = proton and raw == "1" and puesto != "A"
         if proton:
             servidor = Path(wine) / "files/bin/wineserver"
@@ -507,6 +540,8 @@ def abrir_wine(puesto, original="", ejecutable="", wine="", raw="0"):
             juego = subprocess.Popen((*permisos, *comando), cwd=archivo.parent, env=entorno,
                                      stdout=registro, stderr=subprocess.STDOUT, start_new_session=True)
             registro.write(f"Nexo-LAN: {archivo.name} iniciado con {wine}.\n".encode())
+            if estado_alias:
+                registro.write(f"Nexo-LAN: alias de Discord {estado_alias}.\n".encode())
             if proton_lan:
                 registro.write(b"Nexo-LAN: Proton directo con sockets raw en la red de la sala.\n")
             try:

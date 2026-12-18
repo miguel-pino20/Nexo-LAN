@@ -48,6 +48,9 @@ class Encuentro:
         secreto = bytes.fromhex(secreto)
         self.sonda = b"NEXO " + hmac.digest(secreto, b"encuentro", "sha256")
         self.clave_juego = hmac.digest(secreto, b"adaptador/" + self.invitacion.encode(), "sha256")
+        # El relevo identifica al emisor por el puesto tras la etiqueta de 16 bytes.
+        self.aviso_cierre = b"NEXO-LAN3" + hmac.digest(self.clave_juego, b"cerrar-sala", "sha256")[:16] + b"A"
+        self.finalizada = asyncio.Event()
         self.informar = informar
         self.participantes = None
         self.rutas = {}
@@ -98,6 +101,12 @@ class Encuentro:
 
     def recibir(self, transporte, datos, origen):
         ahora = asyncio.get_running_loop().time()
+        if self.juego == "blur" and not self.anfitrion and self.puesto:
+            directo = origen in self.rutas.get("A", ()) and datos == self.aviso_cierre
+            relevo = origen == self.servidor and datos == MARCA_RELEVO + self.aviso_cierre
+            if directo or relevo:
+                self.finalizada.set()
+                return
         if origen != self.servidor:
             if hmac.compare_digest(datos, self.sonda) and any(origen in r for r in self.rutas.values()):
                 self.vistos[origen] = ahora
@@ -134,6 +143,19 @@ class Encuentro:
             self.ultimo_relevo is not None and ahora - self.ultimo_relevo < 8) else ""
         self.informar(f"Jellymangel · {1 + len(rutas)}/{self.cupo} participantes · "
                       f"{directos} pares con UDP directo{relevo}")
+
+    async def avisar_cierre(self):
+        if self.juego != "blur" or not self.anfitrion or not self.udp or self.puesto != "A":
+            return
+        self.enviar("H")  # Incluir a quien acaba de unirse antes del siguiente sondeo.
+        for _ in range(3):
+            for puesto, rutas in self.rutas.items():
+                for ruta in rutas:
+                    self.udp.sendto(self.aviso_cierre, ruta)
+                if self.invitacion.startswith("n2/"):
+                    cabecera = MARCA_RELEVO + self.codigo.encode() + puesto.encode()
+                    self.udp.sendto(cabecera + self.aviso_cierre, self.servidor)
+            await asyncio.sleep(0.1)
 
     def cerrar(self):
         if self.tarea:

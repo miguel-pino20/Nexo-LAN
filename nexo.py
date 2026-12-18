@@ -29,6 +29,7 @@ class Ventana:
         self.buscador = Buscador()
         self.sala = self.escritor = self.monitor = None
         self.encuentro = None
+        self.vigilancia_blur = None
         self.puente_juego = None
         self.ocupada = False
         self.cerrando = False
@@ -908,7 +909,10 @@ class Ventana:
                 auto = sys.platform == "win32" or bool(wine)
                 self.estado.set("Abriendo juego…" if auto else "Preparando la red del juego…")
                 try:
-                    await puente.abrir(ejecutable, wine)
+                    nombre_blur = self.perfil.nombre if clave == "blur" and self.perfil else ""
+                    if encuentro.finalizada.is_set():
+                        raise ValueError("El anfitrión cerró la sala.")
+                    await puente.abrir(ejecutable, wine, nombre_blur)
                     if auto:
                         ventana_sin_confirmar = not await puente.esperar_ventana(ejecutable)
                 finally:
@@ -923,6 +927,8 @@ class Ventana:
                 raise
             self.puente_juego = puente
         self.encuentro = encuentro
+        if clave == "blur" and not anfitrion:
+            self.vigilancia_blur = self.bucle.create_task(self.vigilar_blur(encuentro))
         self.codigo.set(encuentro.invitacion)
         if anfitrion:
             self.mostrar_invitacion(encuentro.invitacion)
@@ -982,7 +988,22 @@ class Ventana:
         self.estado.set("Se cerró la conexión con la sala.")
         self.controles()
 
+    async def vigilar_blur(self, encuentro):
+        await encuentro.finalizada.wait()
+        while self.ocupada:
+            await asyncio.sleep(0.1)
+        if self.encuentro is encuentro and not self.cerrando:
+            async def finalizar():
+                await self.salir()
+                self.estado.set("El anfitrión cerró la sala de Blur.")
+            self.ejecutar(finalizar)
+
     async def salir(self):
+        if self.vigilancia_blur:
+            self.vigilancia_blur.cancel()
+            self.vigilancia_blur = None
+        if self.encuentro:
+            await self.encuentro.avisar_cierre()
         error_puente = None
         if self.puente_juego:
             try:
