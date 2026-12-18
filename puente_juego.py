@@ -216,6 +216,7 @@ class PuenteJuego:
         self.bloqueo_sala = None
         self.instancia = secrets.token_bytes(8)
         self.secuencia = 0
+        self.diagnostico = None
         self.registro_tcp = None
         self.eventos_tcp = 0
         if (sys.platform.startswith("linux") and self.puesto != "A"
@@ -228,6 +229,10 @@ class PuenteJuego:
         self.instancias_cerradas = {p: deque(maxlen=32) for p in self.puestos if p != self.puesto}
 
     async def abrir(self, ejecutable, wine="", nombre_blur=""):
+        if self.encuentro.juego == "blur":
+            from diagnostico_blur import RegistroBlur
+            with contextlib.suppress(OSError):
+                self.diagnostico = RegistroBlur(Path.home() / f"Nexo-Blur-{self.puesto}.log", self.bucle)
         if sys.platform == "win32":
             from adaptador_windows import AdaptadorWindows
 
@@ -356,6 +361,8 @@ class PuenteJuego:
     def enviar_trama(self, trama):
         destinos = destinos_trama(trama, self.puesto, self.puestos, self.perfil)
         if not destinos:
+            if self.diagnostico:
+                self.diagnostico.anotar("filtrado", trama)
             return
         self.registrar_tcp(trama, "Salida TAP")
         self.secuencia += 1
@@ -365,13 +372,19 @@ class PuenteJuego:
         for puesto in destinos:
             rutas = self.encuentro.rutas.get(puesto, ())
             if not rutas:
+                if self.diagnostico and puesto in self.encuentro.rutas:
+                    self.diagnostico.anotar("sin_ruta", trama, puesto)
                 continue
             ruta = max(rutas, key=lambda p: self.encuentro.vistos.get(p, 0), default=None)
             if ruta is not None and ahora - self.encuentro.vistos.get(ruta, 0) < 5:
                 self.encuentro.udp.sendto(paquete, ruta)
+                if self.diagnostico:
+                    self.diagnostico.anotar("envio", trama, puesto, "directa", self.secuencia)
             elif self.permite_relevo and self.encuentro.invitacion.startswith("n2/"):
                 cabecera = MARCA_RELEVO + self.encuentro.codigo.encode() + puesto.encode()
                 self.encuentro.udp.sendto(cabecera + paquete, self.encuentro.servidor)
+                if self.diagnostico:
+                    self.diagnostico.anotar("envio", trama, puesto, "relevo", self.secuencia)
 
     def recibir(self, paquete, origen):
         if origen == self.encuentro.servidor and not self.permite_relevo:
@@ -404,6 +417,8 @@ class PuenteJuego:
             mayor, vistos = 0, 0
         diferencia = mayor - secuencia
         if diferencia >= 128 or (diferencia >= 0 and vistos & (1 << diferencia)):
+            if self.diagnostico:
+                self.diagnostico.anotar("tardio" if diferencia >= 128 else "duplicado", trama, puesto, "-", secuencia)
             return
         if diferencia < 0:
             vistos = (vistos << min(-diferencia, 128)) & ((1 << 128) - 1)
@@ -413,9 +428,14 @@ class PuenteJuego:
                 escrita = self.windows.escribir(trama)
             else:
                 escrita = self.canal.send(trama) == len(trama)
+            if self.diagnostico:
+                ruta = "relevo" if origen == self.encuentro.servidor else "directa"
+                self.diagnostico.anotar("entrada" if escrita else "fallo_TAP", trama, puesto, ruta, secuencia)
             if escrita and origen == self.encuentro.servidor:
                 self.encuentro.ultimo_relevo = self.bucle.time()
         except BlockingIOError:
+            if self.diagnostico:
+                self.diagnostico.anotar("saturacion_TAP", trama, puesto, "-", secuencia)
             return
         except (ConnectionResetError, BrokenPipeError):
             self.canal_cerrado()
@@ -429,6 +449,8 @@ class PuenteJuego:
         self.al_cerrar()
 
     async def cerrar(self):
+        if self.diagnostico:
+            self.diagnostico.cerrar()
         self.encuentro.recibir_juego = None
         if self.windows is not None:
             await self.windows.cerrar()

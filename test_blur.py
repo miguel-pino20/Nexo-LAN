@@ -54,3 +54,37 @@ class CierreBlur(unittest.IsolatedAsyncioTestCase):
         invitado.finalizada.clear()
         invitado.recibir(None, MARCA_RELEVO + host.aviso_cierre, host.servidor)
         self.assertTrue(invitado.finalizada.is_set())
+
+
+class Diagnostico(unittest.IsolatedAsyncioTestCase):
+    async def test_inicio(self):
+        import asyncio
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock
+        from diagnostico_blur import RegistroBlur, comparar
+        from encuentro import Encuentro, MARCA_RELEVO
+        from puente_juego import PuenteJuego
+
+        perfil = json.loads(Path(__file__).with_name("juegos.json").read_text())["blur"]["trafico_lan"]
+        a = Encuentro("blur", True, "", 2, print)
+        b = Encuentro("blur", False, a.invitacion, 2, print)
+        a.puesto, b.puesto = "A", "B"
+        a.rutas = {"B": (("127.0.0.1", 5010),)}
+        b.rutas = {"A": (("127.0.0.1", 5020),)}
+        a.udp = Mock()
+        with TemporaryDirectory() as carpeta:
+            x, y = [PuenteJuego(e, perfil, None) for e in (a, b)]
+            for puente in (x, y):
+                puente.diagnostico = RegistroBlur(Path(carpeta)/puente.puesto, asyncio.get_running_loop())
+            y.canal = Mock()
+            y.canal.send.side_effect = len
+            x.enviar_trama(paquete(9999))
+            x.enviar_trama(paquete(3074))
+            y.recibir(a.udp.sendto.call_args.args[0][len(MARCA_RELEVO) + 25:], b.servidor)
+            for puente in (x, y):
+                puente.diagnostico.cerrar()
+            envio, entrada = [(Path(carpeta)/p).read_text() for p in "AB"]
+            self.assertIn("filtrado", envio)
+            self.assertNotIn("test", envio + entrada)
+            resumen = comparar(envio.splitlines(), entrada.splitlines(), "B", "A")
+            self.assertEqual(len(next(iter(resumen.values()))[1]), 1)
