@@ -76,6 +76,16 @@ def localizar_juego(carpeta, ejecutables):
     return archivo.resolve()
 
 
+def proceso_juego(proceso, nombre):
+    if (proceso / "comm").read_text().strip().casefold() == nombre:
+        return True
+    # Blur cambia el nombre del hilo principal a Game Master al arrancar.
+    if nombre != "blur.exe":
+        return False
+    programa = (proceso / "cmdline").read_bytes().split(b"\0", 1)[0]
+    return programa.replace(b"\\", b"/").rsplit(b"/", 1)[-1].lower() == b"blur.exe"
+
+
 def estado_nexo():
     return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "nexo-lan"
 
@@ -313,12 +323,12 @@ class PuenteJuego:
                     proceso = Path("/proc") / str(int(campos[2]))
                     if os.readlink(proceso / "ns/net") != red:
                         continue
-                    if (proceso / "comm").read_text().strip().casefold() == nombre:
+                    if proceso_juego(proceso, nombre):
                         return True
                     if campos[4].startswith(f"Nexo-LAN-{self.puesto}"):
                         for candidato in Path("/proc").glob("[0-9]*/comm"):
                             with contextlib.suppress(OSError):
-                                if (candidato.read_text().strip().casefold() == nombre
+                                if (proceso_juego(candidato.parent, nombre)
                                         and os.readlink(candidato.parent / "ns/net") == red):
                                     return True
                 except (OSError, ValueError):

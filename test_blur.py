@@ -88,3 +88,17 @@ class Diagnostico(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("test", envio + entrada)
             resumen = comparar(envio.splitlines(), entrada.splitlines(), "B", "A")
             self.assertEqual(len(next(iter(resumen.values()))[1]), 1)
+
+
+class VentanaBlur(unittest.TestCase):
+    def test_nombre_hilo_proton(self):
+        from tempfile import TemporaryDirectory
+        from puente_juego import proceso_juego
+
+        with TemporaryDirectory() as carpeta:
+            proceso = Path(carpeta)
+            (proceso / "comm").write_text("Game Master\n")
+            (proceso / "cmdline").write_bytes(b"C:\\Games\\Blur\\Blur.exe\0\0")
+            self.assertTrue(proceso_juego(proceso, "blur.exe"))
+            (proceso / "cmdline").write_bytes(b"otro.exe\0Blur.exe\0")
+            self.assertFalse(proceso_juego(proceso, "blur.exe"))
