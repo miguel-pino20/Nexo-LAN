@@ -23,11 +23,15 @@ class MostWanted(unittest.IsolatedAsyncioTestCase):
             preparar_most_wanted(exe, "B")()
             self.assertEqual(cfg.read_bytes(), original)
             preparar_most_wanted(exe, "A")
-            self.assertEqual(cfg.read_bytes(), original.replace(b"159.153.253.82", b"10.79.4.254"))
+            self.assertEqual(cfg.read_bytes(), original.replace(b"159.153.253.82", b"10.79.4.254", 1))
             # Simular reapertura tras un cierre inesperado.
             preparar_most_wanted(exe, "A")()
             self.assertEqual(cfg.read_bytes(), original)
+            # Recuperar también el formato anterior que cambiaba ambos campos.
+            cfg.with_name("server.cfg.antes-nexo-lan").write_bytes(original)
+            cfg.write_bytes(original.replace(b"159.153.253.82", b"10.79.4.254"))
             restaurar = preparar_most_wanted(exe, "A")
+            self.assertEqual(cfg.read_bytes(), original.replace(b"159.153.253.82", b"10.79.4.254", 1))
             cfg.write_bytes(b"editado")
             restaurar()
             self.assertEqual(cfg.read_bytes(), b"editado")

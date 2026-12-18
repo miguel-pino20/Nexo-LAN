@@ -315,11 +315,13 @@ def escritura_atomica(ruta, contenido):
         temporal.unlink(missing_ok=True)
 
 
-def configurar_servidor(original):
+def configurar_servidor(original, *, legado=False):
     # %%bind elige la interfaz según la ruta al destino. Usar una IP del
     # TAP sin asignar a jugadores evita la ruta local a la IP propia.
+    # Solo para reconocer copias de la versión que también alteraba TRUST_MATCH.
+    campos = rb'(?:ADDR|TRUST_MATCH)' if legado else b'ADDR'
     return re.sub(
-        rb'(?mi)^([ \t]*(?:ADDR|TRUST_MATCH)[ \t]*=[ \t]*%%bind\(")159\.153\.253\.82("\)[ \t]*)(?=\r?$)',
+        rb'(?mi)^([ \t]*' + campos + rb'[ \t]*=[ \t]*%%bind\(")159\.153\.253\.82("\)[ \t]*)(?=\r?$)',
         rb'\g<1>10.79.4.254\g<2>', original)
 
 
@@ -336,7 +338,8 @@ def preparar_most_wanted(ejecutable, puesto):
         anterior_trust = re.sub(
             rb'(?mi)^[ \t]*TRUST_MATCH[ \t]*=[^\r\n]*',
             b'TRUST_MATCH=%%bind("10.79.4.1")', anterior)
-        if actual in (anterior, anterior_trust, configurar_servidor(original)):
+        if actual in (anterior, anterior_trust, configurar_servidor(original),
+                      configurar_servidor(original, legado=True)):
             escritura_atomica(ruta, original)
             respaldo.unlink()
         elif actual == original:
