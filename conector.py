@@ -33,8 +33,8 @@ class Sala:
     def __init__(self, juego, anfitrion, puerto_juego=None, max_jugadores=16):
         if puerto_juego is not None and (type(puerto_juego) != int or not 1 <= puerto_juego <= 65535):
             raise ValueError("El puerto del juego debe estar entre 1 y 65535.")
-        if type(max_jugadores) != int or not 1 <= max_jugadores <= 16:
-            raise ValueError("El cupo debe estar entre 1 y 16 jugadores.")
+        if type(max_jugadores) != int or not 1 <= max_jugadores <= 20:
+            raise ValueError("El cupo debe estar entre 1 y 20 jugadores.")
         self.puerto_juego = puerto_juego
         self.max_jugadores = max_jugadores
         self.juego = juego
@@ -122,7 +122,7 @@ class Buscador:
             if puerto_juego is not None and (type(puerto_juego) != int or not 1 <= puerto_juego <= 65535):
                 return
             if (not nombre_valido(ident) or not nombre_valido(juego) or not nombre_valido(anfitrion)
-                    or type(cantidad) != int or type(cupo) != int or not 1 <= cantidad <= cupo <= 16
+                    or type(cantidad) != int or type(cupo) != int or not 1 <= cantidad <= cupo <= 20
                     or type(puerto) != int or not 1 <= puerto <= 65535):
                 return
         except (TypeError, ValueError):

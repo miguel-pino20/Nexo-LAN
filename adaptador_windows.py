@@ -106,7 +106,7 @@ def datos_tap():
     $d=Get-NetIPAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction SilentlyContinue |
         Where-Object { $_.PrefixOrigin -eq 'Manual' -and $_.IPAddress -notlike '169.254.*' }
     $ajenas=$d | Where-Object {
-        $_.PrefixLength -ne 24 -or $_.IPAddress -notmatch '^10[.]79[.]4[.]([1-9]|1[0-6])$'
+        $_.PrefixLength -ne 24 -or $_.IPAddress -notmatch '^10[.]79[.]4[.]([1-9]|1[0-9]|20)$'
     }
     if ($ajenas) { throw 'El adaptador dedicado ya tiene una dirección IPv4 manual ajena a Nexo-LAN.' }
     if (Get-NetRoute -InterfaceIndex $a.ifIndex -DestinationPrefix '0.0.0.0/0' -PolicyStore ActiveStore -ErrorAction SilentlyContinue) {
@@ -141,7 +141,7 @@ def configurar_red(tap, puesto, perfil):
     $i=[int]$env:NEXO_INDICE
     # El TAP ya está abierto en exclusiva. Recupera direcciones de una sesión interrumpida.
     Get-NetIPAddress -InterfaceIndex $i -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction SilentlyContinue |
-        Where-Object { $_.PrefixOrigin -eq 'Manual' -and $_.PrefixLength -eq 24 -and $_.IPAddress -match '^10[.]79[.]4[.]([1-9]|1[0-6])$' } |
+        Where-Object { $_.PrefixOrigin -eq 'Manual' -and $_.PrefixLength -eq 24 -and $_.IPAddress -match '^10[.]79[.]4[.]([1-9]|1[0-9]|20)$' } |
         Remove-NetIPAddress -Confirm:$false
     New-NetIPAddress -InterfaceIndex $i -IPAddress $env:NEXO_IP -PrefixLength ([int]$env:NEXO_MASCARA) -PolicyStore ActiveStore | Out-Null
     Set-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -AutomaticMetric Disabled -InterfaceMetric 1 -NlMtuBytes ([int]$env:NEXO_MTU) -PolicyStore ActiveStore

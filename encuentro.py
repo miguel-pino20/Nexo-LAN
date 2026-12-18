@@ -115,7 +115,7 @@ class Encuentro:
             return
         try:
             partes = datos.decode("ascii").split()
-            puestos = "ABCDEFGHIJKLMNOP"[:self.cupo]
+            puestos = "ABCDEFGHIJKLMNOPQRST"[:self.cupo]
             if (len(partes) != 3 + self.cupo or partes[:2] != ["R", self.codigo]
                     or partes[2] not in tuple(puestos)):
                 return

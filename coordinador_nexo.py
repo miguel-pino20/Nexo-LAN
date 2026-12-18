@@ -7,7 +7,7 @@ import re
 import time
 
 PUERTO = 47603
-PUESTOS = "ABCDEFGHIJKLMNOP"
+PUESTOS = "ABCDEFGHIJKLMNOPQRST"
 MARCA_RELEVO = b"NEXO-R1 "
 MARCA_JUEGO = b"NEXO-LAN3"
 
@@ -54,7 +54,7 @@ class Coordinador(asyncio.DatagramProtocol):
         except ValueError:
             return
         capacidad = self.cupos.get(juego)
-        if (marca != "N1" or capacidad not in range(1, 17) or cupo not in tuple(map(str, range(1, capacidad + 1)))
+        if (marca != "N1" or capacidad not in range(1, len(PUESTOS) + 1) or cupo not in tuple(map(str, range(1, capacidad + 1)))
                 or accion not in ("H", "I", "X") or not re.fullmatch("[0-9a-f]{24}", codigo)):
             return
         capacidad = int(cupo)

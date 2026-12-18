@@ -40,6 +40,8 @@ El adaptador se puede reutilizar con otros juegos. Cada integración puede defin
 
 En **Configuración del juego**, selecciona la carpeta que contiene `Blur.exe`. Si el ejecutable carece de un recurso de versión propio, el panel muestra la fecha de la cabecera de Windows y el SHA-256 para comparar copias.
 
+En **Nexo-LAN Online**, prepara el adaptador y crea o entra en una sala. En Linux elige Wine o Proton en la configuración para el arranque automático. Dentro de Blur, el anfitrión crea la partida LAN y los demás la buscan en ese mismo menú. Mantén abierta la sala de Nexo-LAN durante la carrera. El puente admite difusión y tráfico UDP en 3074 y 50001, con relevo por Jellymangel si falla la ruta directa.
+
 En **Red local**, Nexo-LAN coordina salas de hasta veinte jugadores. Abre Blur desde su acceso habitual y usa el menú LAN del juego para crear la carrera o unirte a ella.
 
 ## Warcraft III y The Frozen Throne
