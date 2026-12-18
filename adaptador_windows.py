@@ -317,6 +317,10 @@ def preparar_most_wanted(ejecutable, puesto):
     editado, cambios = ENLACE.subn(f'ADDR=%%bind("{direccion}")'.encode(), original, count=1)
     if not cambios:
         raise ValueError("server.cfg no contiene una directiva ADDR para el servidor LAN.")
+    # El servidor debe usar la misma interfaz para escuchar y para TRUST_MATCH.
+    editado = re.sub(
+        rb'(?mi)^[ \t]*TRUST_MATCH[ \t]*=[^\r\n]*',
+        f'TRUST_MATCH=%%bind("{direccion}")'.encode(), editado)
     if not respaldo.exists():
         with respaldo.open("xb") as archivo:
             archivo.write(original)
