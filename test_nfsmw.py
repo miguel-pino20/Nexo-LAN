@@ -115,8 +115,10 @@ class RelevoTCP(unittest.IsolatedAsyncioTestCase):
             await escritor.drain()
             escritor.close()
 
+        mensajes = []
+
         async def reenviar(lector, escritor):
-            await conectar(lector, escritor, local, puerto, print)
+            await conectar(lector, escritor, local, puerto, mensajes.append)
             terminado.set()
 
         async with await asyncio.start_server(juego, local, 0) as destino:
@@ -127,3 +129,14 @@ class RelevoTCP(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await asyncio.wait_for(lector.read(100), 3), b"PRUEBA")
                 cliente.close()
                 await asyncio.wait_for(terminado.wait(), 3)
+                self.assertIn("juego -> cliente: primer bloque de 6 bytes", mensajes)
+                self.assertIn("Fin de lectura juego -> cliente: 6 bytes", mensajes)
+
+    async def test_ip_dividida(self):
+        from relevo_nfsmw import copiar
+        from unittest.mock import AsyncMock
+        lector = Mock(read=AsyncMock(side_effect=[b"192.168.", b"50.87", b""]))
+        salida = Mock(drain=AsyncMock())
+        mensajes = []
+        await copiar(lector, salida, "respuesta", mensajes.append, b"192.168.50.87")
+        self.assertIn("respuesta: aparece la IP fisica en texto", mensajes)

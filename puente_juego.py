@@ -215,6 +215,14 @@ class PuenteJuego:
         self.bloqueo_sala = None
         self.instancia = secrets.token_bytes(8)
         self.secuencia = 0
+        self.registro_tcp = None
+        self.eventos_tcp = 0
+        if (sys.platform.startswith("linux") and self.puesto != "A"
+                and 9900 in perfil.get("tcp", ())):
+            with contextlib.suppress(OSError):
+                ruta = Path.home() / "Nexo-cliente-9900.txt"
+                ruta.write_text("Inicio de sala. Esperando TCP 9900\n", encoding="utf8")
+                self.registro_tcp = ruta
         self.recibidas = {}
         self.instancias_cerradas = {p: deque(maxlen=32) for p in self.puestos if p != self.puesto}
 
@@ -329,10 +337,26 @@ class PuenteJuego:
             return
         self.enviar_trama(trama)
 
+    def registrar_tcp(self, trama, sentido):
+        if not self.registro_tcp or self.eventos_tcp >= 60 or trama[23] != 6:
+            return
+        inicio = 14 + (trama[14] & 15) * 4
+        if len(trama) < inicio + 20 or 9900 not in struct.unpack_from("!HH", trama, inicio):
+            return
+        banderas = trama[inicio + 13]
+        datos = 14 + struct.unpack_from("!H", trama, 16)[0] - inicio - (trama[inicio + 12] >> 4) * 4
+        if not (banderas & 7 or datos > 0):
+            return
+        self.eventos_tcp += 1
+        with contextlib.suppress(OSError):
+            with self.registro_tcp.open("a", encoding="utf8") as archivo:
+                print(f"{sentido} flags={banderas:02x} bytes={datos}", file=archivo)
+
     def enviar_trama(self, trama):
         destinos = destinos_trama(trama, self.puesto, self.puestos, self.perfil)
         if not destinos:
             return
+        self.registrar_tcp(trama, "Salida TAP")
         self.secuencia += 1
         cuerpo = self.puesto.encode() + self.instancia + struct.pack("!Q", self.secuencia) + trama
         paquete = MARCA + hmac.digest(self.clave, cuerpo, "sha256")[:16] + cuerpo
@@ -366,6 +390,7 @@ class PuenteJuego:
         if self.puesto not in destinos_trama(trama, puesto, self.puestos, self.perfil):
             return
 
+        self.registrar_tcp(trama, "Entrada puente")
         # Un puesto puede volver a ocuparse después de cerrar y abrir el juego.
         instancia = cuerpo[1:9]
         secuencia = struct.unpack_from("!Q", cuerpo, 9)[0]

@@ -20,10 +20,23 @@ def consultar(pid):
     return escucha(tabla.decode("ascii", "replace"), pid)
 
 
-async def copiar(lector, escritor):
+async def copiar(lector, escritor, sentido, informar, direccion):
+    total = 0
+    cola = b""
+    encontrada = False
     while bloque := await lector.read(65536):
         escritor.write(bloque)
         await escritor.drain()
+        if not total:
+            informar(f"{sentido}: primer bloque de {len(bloque)} bytes")
+        total += len(bloque)
+        if not encontrada and direccion:
+            datos = cola + bloque
+            if direccion in datos:
+                informar(f"{sentido}: aparece la IP fisica en texto")
+                encontrada = True
+            cola = datos[-len(direccion):]
+    return sentido, total
 
 
 async def conectar(lector, cliente, destino, puerto, informar):
@@ -32,9 +45,12 @@ async def conectar(lector, cliente, destino, puerto, informar):
     try:
         respuesta, juego = await asyncio.wait_for(asyncio.open_connection(destino, puerto), 4)
         informar("Conectado a speed.exe")
-        tareas = [asyncio.create_task(copiar(lector, juego)),
-                  asyncio.create_task(copiar(respuesta, cliente))]
-        await asyncio.wait(tareas, return_when=asyncio.FIRST_COMPLETED)
+        tareas = [asyncio.create_task(copiar(lector, juego, "cliente -> juego", informar, None)),
+                  asyncio.create_task(copiar(respuesta, cliente, "juego -> cliente", informar, destino.encode()))]
+        listas, _ = await asyncio.wait(tareas, return_when=asyncio.FIRST_COMPLETED)
+        for tarea in listas:
+            sentido, total = tarea.result()
+            informar(f"Fin de lectura {sentido}: {total} bytes")
     except (OSError, asyncio.TimeoutError) as error:
         informar(f"Error TCP: {error}")
     finally:
@@ -64,9 +80,14 @@ async def iniciar(proceso, permitidos):
         tarea = asyncio.current_task()
         sesiones.add(tarea)
         try:
-            informar(f"Entrada de {origen}")
+            puerto = cliente.get_extra_info("peername")[1]
+            def registrar(texto):
+                informar(f"[{origen}:{puerto}] {texto}")
+            registrar("Entrada")
             if await asyncio.to_thread(consultar, proceso.pid) == destino:
-                await conectar(lector, cliente, destino, 9900, informar)
+                await conectar(lector, cliente, destino, 9900, registrar)
+            else:
+                registrar("speed.exe ya no escucha en el destino")
         except (OSError, subprocess.SubprocessError) as error:
             informar(str(error))
         finally:
