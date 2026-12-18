@@ -315,6 +315,14 @@ def escritura_atomica(ruta, contenido):
         temporal.unlink(missing_ok=True)
 
 
+def configurar_servidor(original):
+    # %%bind elige la interfaz según la ruta al destino. Usar una IP del
+    # TAP sin asignar a jugadores evita la ruta local a la IP propia.
+    return re.sub(
+        rb'(?mi)^([ \t]*(?:ADDR|TRUST_MATCH)[ \t]*=[ \t]*%%bind\(")159\.153\.253\.82("\)[ \t]*)(?=\r?$)',
+        rb'\g<1>10.79.4.254\g<2>', original)
+
+
 def preparar_most_wanted(ejecutable, puesto):
     if ejecutable.name.casefold() != "speed.exe" or puesto != "A":
         return lambda: None
@@ -328,14 +336,29 @@ def preparar_most_wanted(ejecutable, puesto):
         anterior_trust = re.sub(
             rb'(?mi)^[ \t]*TRUST_MATCH[ \t]*=[^\r\n]*',
             b'TRUST_MATCH=%%bind("10.79.4.1")', anterior)
-        if actual in (anterior, anterior_trust):
+        if actual in (anterior, anterior_trust, configurar_servidor(original)):
             escritura_atomica(ruta, original)
             respaldo.unlink()
         elif actual == original:
             respaldo.unlink()
         else:
             raise OSError(f"Hay una copia previa de server.cfg. Revisa {respaldo}.")
-    return lambda: None
+    if not ruta.exists():
+        return lambda: None
+    original = ruta.read_bytes()
+    temporal = configurar_servidor(original)
+    if temporal == original:
+        return lambda: None
+    with respaldo.open("xb") as archivo:
+        archivo.write(original)
+    escritura_atomica(ruta, temporal)
+
+    def restaurar():
+        if ruta.read_bytes() == temporal:
+            escritura_atomica(ruta, original)
+            respaldo.unlink()
+
+    return restaurar
 
 
 def juego_abierto(nombre):

@@ -123,10 +123,16 @@ class Coordinador(asyncio.DatagramProtocol):
             if receptor is None:
                 return
             limites = self.relevos.setdefault(clave, {})
-            disponibles, ultimo = limites.get(origen, (250, ahora))
+            # En Most Wanted cada rival recibe su propio flujo de carrera.
+            if juego == "nfsmw2005":
+                limites = limites.setdefault(origen, {})
+                flujo = destino
+            else:
+                flujo = origen
+            disponibles, ultimo = limites.get(flujo, (250, ahora))
             disponibles = min(250, disponibles + (ahora - ultimo) * 400)
             if disponibles >= 1:
-                limites[origen] = disponibles - 1, ahora
+                limites[flujo] = disponibles - 1, ahora
                 self.transporte.sendto(MARCA_RELEVO + paquete, receptor)
             return
 
