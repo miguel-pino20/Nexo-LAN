@@ -50,6 +50,7 @@ class Ventana:
             self.carpetas = {}
         wines = prefs.get("wines", {})
         self.wines = {k: v for k, v in wines.items() if isinstance(v, str)} if isinstance(wines, dict) else {}
+        self.nat_blur = tk.BooleanVar(master=raiz, value=prefs.get("nat_blur") is True)
         self.cancelacion = Event()
         self.perfil = None
         self.token_discord = None
@@ -431,6 +432,11 @@ class Ventana:
         for valor, titulo in opciones_modo:
             ttk.Radiobutton(modos, text=titulo, value=valor, variable=self.modo,
                             command=self.cambiar_modo).pack(side="left", padx=(0, 12))
+        if clave == "blur":
+            ttk.Checkbutton(panel, text="Reservar UDP por NAT-PMP al crear salas online de Blur",
+                            variable=self.nat_blur, command=self.guardar).pack(anchor="w", pady=(10, 0))
+            ttk.Label(panel, text="Se recuerda entre sesiones. La reserva se libera al salir.",
+                      style="Detalle.TLabel").pack(anchor="w")
         ttk.Label(panel, text="Nombre del jugador").pack(anchor="w", pady=(12, 4))
         ttk.Entry(panel, textvariable=self.nombre, state="readonly" if self.perfil else "normal").pack(fill="x")
         ttk.Button(panel, text="Cerrar", command=ventana.destroy).pack(anchor="e", pady=(12, 0))
@@ -596,7 +602,7 @@ class Ventana:
             self.preferencias.parent.mkdir(parents=True, exist_ok=True)
             self.preferencias.write_text(json.dumps(dict(juego=self.clave(), modo=self.modo_anterior,
                                                          modos=self.modos, carpetas=self.carpetas,
-                                                         wines=self.wines)), encoding="utf8")
+                                                         wines=self.wines, nat_blur=self.nat_blur.get())), encoding="utf8")
         except OSError as error:
             self.estado.set(str(error))
 
@@ -896,7 +902,7 @@ class Ventana:
                               estado_encuentro)
         if anfitrion and self.publicar.get():
             encuentro.nombre_publico = self.jugador()
-        await encuentro.abrir()
+        await encuentro.abrir(reservar_udp=self.nat_blur.get())
         if ejecutable:
             puente = None
             try:
@@ -923,7 +929,7 @@ class Ventana:
                     if puente:
                         await puente.cerrar()
                 finally:
-                    encuentro.cerrar()
+                    await encuentro.cerrar_sala()
                 raise
             self.puente_juego = puente
         self.encuentro = encuentro
@@ -1013,7 +1019,7 @@ class Ventana:
             finally:
                 self.puente_juego = None
         if self.encuentro:
-            self.encuentro.cerrar()
+            await self.encuentro.cerrar_sala()
             self.encuentro = None
             self.refrescar()
         if self.monitor:

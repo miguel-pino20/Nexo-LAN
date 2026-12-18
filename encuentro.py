@@ -9,6 +9,7 @@ import secrets
 import socket
 
 from conector import Descubrimiento
+from nat_pmp import Reserva
 
 COORDINADOR = ("207.180.228.141", 47601)
 MARCA_RELEVO = b"NEXO-R1 "
@@ -62,11 +63,17 @@ class Encuentro:
         self.recibir_juego = None
         self.ultimo_relevo = None
 
-    async def abrir(self):
+        self.reserva = None
+
+    async def abrir(self, reservar_udp=False):
         bucle = asyncio.get_running_loop()
         self.ultima = bucle.time()
         self.udp, _ = await bucle.create_datagram_endpoint(
             lambda: Descubrimiento(self.recibir), local_addr=("0.0.0.0", 0))
+        if reservar_udp and self.anfitrion and self.juego == "blur":
+            self.informar("Comprobando NAT-PMP…")
+            self.reserva = Reserva(self.udp.get_extra_info("sockname")[1])
+            await asyncio.to_thread(self.reserva.iniciar)
         self.local = ""
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as consulta:
@@ -141,8 +148,9 @@ class Encuentro:
         directos = sum(any(ip in self.vistos for ip in ruta) for ruta in rutas.values())
         relevo = " · tráfico reenviado por Jellymangel" if (
             self.ultimo_relevo is not None and ahora - self.ultimo_relevo < 8) else ""
+        nat = f" · {self.reserva.estado}" if self.reserva else ""
         self.informar(f"Jellymangel · {1 + len(rutas)}/{self.cupo} participantes · "
-                      f"{directos} pares con UDP directo{relevo}")
+                      f"{directos} pares con UDP directo{relevo}{nat}")
 
     async def avisar_cierre(self):
         if self.juego != "blur" or not self.anfitrion or not self.udp or self.puesto != "A":
@@ -156,6 +164,13 @@ class Encuentro:
                     cabecera = MARCA_RELEVO + self.codigo.encode() + puesto.encode()
                     self.udp.sendto(cabecera + self.aviso_cierre, self.servidor)
             await asyncio.sleep(0.1)
+
+    async def cerrar_sala(self):
+        try:
+            if self.reserva:
+                await asyncio.to_thread(self.reserva.cerrar)
+        finally:
+            self.cerrar()
 
     def cerrar(self):
         if self.tarea:
