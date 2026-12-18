@@ -94,3 +94,36 @@ class MostWanted(unittest.IsolatedAsyncioTestCase):
                 destinos = [c.args[1] for c in servidor.transporte.sendto.call_args_list]
                 for p in puestos[1:]:
                     self.assertEqual(destinos.count(direcciones[p]), 250)
+
+
+class RelevoTCP(unittest.IsolatedAsyncioTestCase):
+    def test_escucha(self):
+        from relevo_nfsmw import escucha
+        tabla = """TCP 10.79.4.1:9900 0.0.0.0:0 LISTENING 42
+                   TCP 192.168.1.2:9900 192.168.1.2:50001 ESTABLISHED 55
+                   TCP 192.168.1.2:9900 0.0.0.0:0 ESCUCHANDO 55"""
+        self.assertEqual(escucha(tabla, 55), "192.168.1.2")
+        self.assertIsNone(escucha(tabla, 56))
+
+    async def test_ida_vuelta(self):
+        from relevo_nfsmw import conectar
+        local = "127.0.0.1"
+        terminado = asyncio.Event()
+
+        async def juego(lector, escritor):
+            escritor.write((await lector.read(100)).upper())
+            await escritor.drain()
+            escritor.close()
+
+        async def reenviar(lector, escritor):
+            await conectar(lector, escritor, local, puerto, print)
+            terminado.set()
+
+        async with await asyncio.start_server(juego, local, 0) as destino:
+            puerto = destino.sockets[0].getsockname()[1]
+            async with await asyncio.start_server(reenviar, local, 0) as entrada:
+                lector, cliente = await asyncio.open_connection(local, entrada.sockets[0].getsockname()[1])
+                cliente.write(b"prueba")
+                self.assertEqual(await asyncio.wait_for(lector.read(100), 3), b"PRUEBA")
+                cliente.close()
+                await asyncio.wait_for(terminado.wait(), 3)

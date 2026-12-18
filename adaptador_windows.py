@@ -381,6 +381,7 @@ class AdaptadorWindows:
         self.tarea = None
         self.juego = None
         self.tarea_juego = None
+        self.relevo_tcp = None
         self.restaurar = None
         self.cerrando = False
         self.cerrado = asyncio.Event()
@@ -449,6 +450,11 @@ class AdaptadorWindows:
                 self.juego.terminate()
             raise OSError("El adaptador de Windows se cerró al arrancar el juego.")
         self.tarea_juego = asyncio.create_task(self.vigilar_juego())
+        if (os.environ.get("NEXO_RELEVO_TCP") == "1" and ejecutable.name.lower() == "speed.exe"
+                and self.configuracion["puesto"] == "A"):
+            from relevo_nfsmw import iniciar
+            permitidos = {socket.inet_ntoa(ip(p)) for p in self.configuracion["puestos"] if p != "A"}
+            self.relevo_tcp = asyncio.create_task(iniciar(self.juego, permitidos))
 
     async def esperar_ventana(self):
         import ctypes
@@ -519,6 +525,10 @@ class AdaptadorWindows:
     async def cerrar(self):
         self.cerrando = True
         try:
+            if self.relevo_tcp:
+                self.relevo_tcp.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await self.relevo_tcp
             if self.juego is not None and self.juego.returncode is None:
                 with contextlib.suppress(ProcessLookupError):
                     self.juego.terminate()
