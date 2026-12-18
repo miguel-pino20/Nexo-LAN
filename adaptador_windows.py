@@ -18,7 +18,7 @@ import tempfile
 import threading
 
 from adaptador_lan import NOMBRE_WINDOWS
-from puente_juego import DIFUSION, ERROR_ADAPTADOR, MTU, PUESTOS, ip, mac
+from puente_juego import DIFUSION, ERROR_ADAPTADOR, MTU, PUESTOS, destinos_trama, ip, mac
 
 
 MAX_MENSAJE = 2048
@@ -214,7 +214,7 @@ def abrir_tap(guid):
         _winapi.CloseHandle(handle)
 
 
-def transportar_tap(canal, lector, handle, puesto, puestos, fisica):
+def transportar_tap(canal, lector, handle, puesto, puestos, fisica, perfil):
     import _winapi
 
     fin = threading.Event()
@@ -243,6 +243,11 @@ def transportar_tap(canal, lector, handle, puesto, puestos, fisica):
                 if arp:
                     escribir_tap(arp)
                 if al_puente:
+                    # El anfitrión también descubre su servidor mediante broadcast.
+                    # La MAC virtual evita recapturar la copia como tráfico saliente.
+                    if (al_puente[:6] == DIFUSION and destinos_trama(
+                            al_puente, puesto, PUESTOS, perfil)):
+                        escribir_tap(al_puente)
                     canal.sendall(mensaje(al_puente))
         except OSError as error:
             if not fin.is_set():
@@ -285,7 +290,7 @@ def ejecutar_auxiliar(puerto, token):
             with abrir_tap(tap["guid"]) as handle, configurar_red(tap, puesto, perfil):
                 canal.sendall(mensaje(b"LISTO"))
                 canal.settimeout(None)
-                transportar_tap(canal, lector, handle, puesto, puestos, fisica)
+                transportar_tap(canal, lector, handle, puesto, puestos, fisica, perfil)
             canal.sendall(mensaje(CERRADO))
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             with contextlib.suppress(OSError):
